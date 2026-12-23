@@ -1,11 +1,12 @@
 // Core of the content mapper: .fga text -> { text, extension, mappings, diagnostics }.
 // Pure (no I/O), so it can be unit tested without TypeScript.
 
-import { transformer, validator, errors } from "@openfga/syntax-transformer";
+import { transformer, errors } from "@openfga/syntax-transformer";
 import { from } from "./ir.mjs";
 import { generate, defaultHeader } from "./typescript.mjs";
 import { generateConstants, generateConstantsJS } from "./constants.mjs";
 import { locateDefinitions } from "./locate.mjs";
+import { validate } from "./validate.mjs";
 
 export { from } from "./ir.mjs";
 export { generate } from "./typescript.mjs";
@@ -63,11 +64,11 @@ export function transform(content, opts = {}) {
   /** @type {Diagnostic[]} */
   const diagnostics = [];
 
-  // 1. Syntax + semantic validation. validateDSL throws DSLSyntaxError or
+  // 1. Syntax + semantic validation. validate throws DSLSyntaxError or
   //    ModelValidationError, each with .errors[] carrying zero-based
   //    line/column ranges.
   try {
-    validator.validateDSL(content);
+    validate(content);
   } catch (err) {
     diagnostics.push(...toDiagnostics(err, content, lines));
   }
@@ -125,7 +126,7 @@ const fallback = (opts) => (opts.constants ? FALLBACK + FALLBACK_CONSTANTS : FAL
  * @param {string} content
  */
 export function transformToJS(content) {
-  validator.validateDSL(content);
+  validate(content);
   return generateConstantsJS(from(transformer.transformDSLToJSONObject(content)));
 }
 
