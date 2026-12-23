@@ -51,10 +51,12 @@ const handlers = {
         optionDiagnostics.push({ path: [], messageText: "openfga content mapper options must be an object", code: 1 });
       } else {
         for (const key of Object.keys(options)) {
-          if (key !== "mappings") {
+          if (key === "constantSections" || key === "constantKind") {
+            // experimental, unchecked
+          } else if (key !== "mappings" && key !== "constants") {
             optionDiagnostics.push({ path: [key], messageText: `Unknown openfga content mapper option '${key}'.`, code: 2 });
-          } else if (typeof options.mappings !== "boolean") {
-            optionDiagnostics.push({ path: [key], messageText: "'mappings' must be a boolean.", code: 3 });
+          } else if (typeof options[key] !== "boolean") {
+            optionDiagnostics.push({ path: [key], messageText: `'${key}' must be a boolean.`, code: 3 });
           }
         }
       }
@@ -72,6 +74,9 @@ const handlers = {
     const result = transform(content, {
       fileName,
       mappings: project.options?.mappings !== false,
+      constants: project.options?.constants === true || process.env.OPENFGA_MAPPER_CONSTANTS === "1",
+      constantSections: project.options?.constantSections ?? process.env.OPENFGA_MAPPER_SECTIONS?.split(","),
+      constantKind: project.options?.constantKind ?? (process.env.OPENFGA_MAPPER_KIND ? Number(process.env.OPENFGA_MAPPER_KIND) : undefined),
     });
     log("transform", fileName, `${(performance.now() - t0).toFixed(1)}ms`, `diagnostics=${result.diagnostics?.length ?? 0}`);
     return result;

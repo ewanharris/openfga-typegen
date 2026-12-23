@@ -4,6 +4,7 @@
 import { transformer, validator, errors } from "@openfga/syntax-transformer";
 import { from } from "./ir.mjs";
 import { generate, defaultHeader } from "./typescript.mjs";
+import { generateConstants, generateConstantsJS } from "./constants.mjs";
 
 export { from } from "./ir.mjs";
 export { generate } from "./typescript.mjs";
@@ -18,7 +19,13 @@ export const DiagnosticCode = {
 };
 
 // SpanMapKind / SpanMapFeature from contentmapper.schema.json
+const SpanKindVerbatim = 0;
 const SpanKindAlias = 2;
+
+// Experimental `constants` option: which generated sections map a type /
+// relation name back to its definition in the .fga. Several sections may map
+// to the same original span.
+const DEFAULT_CONSTANT_SECTIONS = ["FgaRelations", "rel", "refs"];
 
 /**
  * @typedef {{ messageText: string, start: number, length: number, code: number }} Diagnostic
@@ -40,10 +47,13 @@ export type FgaRelationTuple = any;
 export type FgaWriteTuple = any;
 export type FgaModel = any;
 `;
+const FALLBACK_CONSTANTS = `export type FgaRelations = any;
+export const rel: any = {};
+`;
 
 /**
  * @param {string} content original .fga source
- * @param {{ fileName?: string, mappings?: boolean }} [opts]
+ * @param {{ fileName?: string, mappings?: boolean, constants?: boolean, constantSections?: string[], constantKind?: 0 | 2 }} [opts]
  * @returns {TransformResult}
  */
 export function transform(content, opts = {}) {
@@ -60,7 +70,7 @@ export function transform(content, opts = {}) {
     diagnostics.push(...toDiagnostics(err, content, lines));
   }
   if (diagnostics.length > 0) {
-    return { text: FALLBACK, extension: ".ts", diagnostics };
+    return { text: fallback(opts), extension: ".ts", diagnostics };
   }
 
   // 2. DSL -> JSON -> IR -> TypeScript.
@@ -71,7 +81,7 @@ export function transform(content, opts = {}) {
   } catch (err) {
     const d = toDiagnostics(err, content, lines);
     return {
-      text: FALLBACK,
+      text: fallback(opts),
       extension: ".ts",
       diagnostics: d.length
         ? d
@@ -79,12 +89,42 @@ export function transform(content, opts = {}) {
     };
   }
 
+  if (!opts.constants) {
+    /** @type {TransformResult} */
+    const result = { text: generated.text, extension: ".ts" };
+    if (opts.mappings !== false) {
+      result.mappings = buildMappings(generated.anchors, locateDefinitions(content));
+    }
+    return result;
+  }
+
+  // Experimental: append FgaRelations + `rel` after the unchanged typed output.
+  const defs = locateDefinitions(content);
+  const ir = from(transformer.transformDSLToJSONObject(content));
+  const extra = generateConstants(ir, defs, generated.text.length);
   /** @type {TransformResult} */
-  const result = { text: generated.text, extension: ".ts" };
+  const result = { text: generated.text + extra.text, extension: ".ts" };
   if (opts.mappings !== false) {
-    result.mappings = buildMappings(generated.anchors, locateDefinitions(content));
+    result.mappings = buildConstantMappings(
+      [...generated.anchors, ...extra.anchors],
+      defs,
+      opts.constantSections ?? DEFAULT_CONSTANT_SECTIONS,
+      opts.constantKind ?? SpanKindVerbatim,
+    );
   }
   return result;
+}
+
+const fallback = (opts) => (opts.constants ? FALLBACK + FALLBACK_CONSTANTS : FALLBACK);
+
+/**
+ * Plain-JS module for bundler plugins / loaders: `export const rel = {...}`.
+ * Throws with the mapper diagnostics if the model has errors.
+ * @param {string} content
+ */
+export function transformToJS(content) {
+  validator.validateDSL(content);
+  return generateConstantsJS(from(transformer.transformDSLToJSONObject(content)));
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +188,7 @@ export function locateDefinitions(content) {
   const types = new Map(); // type -> {start,length}
   const relations = new Map(); // `${type}#${rel}` -> {start,length}
   const conditions = new Map();
+  const refs = []; // in-model references, see scanDefine
   const reType = new RegExp(`^(\\s*)type\\s+(${NAME})`);
   const reDefine = new RegExp(`^(\\s*)define\\s+(${NAME})\\s*:`);
   const reCondition = new RegExp(`^(\\s*)condition\\s+(${NAME})\\s*\\(`);
@@ -161,18 +202,53 @@ export function locateDefinitions(content) {
     } else if ((m = reType.exec(line))) {
       currentType = m[2];
       const at = pos + m[0].length - m[2].length;
-      if (!types.has(currentType)) types.set(currentType, { start: at, length: m[2].length });
+      if (!types.has(currentType)) types.set(currentType, { start: at, length: m[2].length, line: line.trim() });
     } else if ((m = reCondition.exec(line))) {
       currentType = null;
       const at = pos + m[0].indexOf(m[2], m[1].length + "condition".length);
       conditions.set(m[2], { start: at, length: m[2].length });
     } else if (currentType && (m = reDefine.exec(line))) {
       const at = pos + m[0].indexOf(m[2], m[1].length + "define".length);
-      relations.set(`${currentType}#${m[2]}`, { start: at, length: m[2].length });
+      relations.set(`${currentType}#${m[2]}`, { start: at, length: m[2].length, line: line.trim() });
+      const colon = line.indexOf(":", at - pos + m[2].length);
+      scanDefine(line.slice(colon + 1), pos + colon + 1, currentType, refs);
     }
     pos += line.length + 1;
   }
-  return { model, types, relations, conditions };
+  return { model, types, relations, conditions, refs };
+}
+
+const KEYWORDS = new Set(["or", "and", "but", "not", "from", "with"]);
+
+/**
+ * Collect references in a define's right-hand side. `at` is the original span
+ * of the token. Comments (`#` followed by space) are not handled.
+ */
+function scanDefine(rhs, base, currentType, out) {
+  const re = /\[([^\]]*)\]|([A-Za-z_][\w-]*)\s+from\s+([A-Za-z_][\w-]*)|([A-Za-z_][\w-]*)/g;
+  let mm;
+  while ((mm = re.exec(rhs))) {
+    if (mm[1] !== undefined) {
+      // [user, user:*, group#member, user with cond]
+      const inner = base + mm.index + 1;
+      const er = /([A-Za-z_][\w-]*)(?:#([A-Za-z_][\w-]*)|:\*)?(?:\s+with\s+[\w-]+)?/g;
+      let e;
+      while ((e = er.exec(mm[1]))) {
+        out.push({ kind: "type", type: e[1], at: { start: inner + e.index, length: e[1].length } });
+        if (e[2]) {
+          const rs = inner + e.index + e[1].length + 1;
+          out.push({ kind: "relation", type: e[1], relation: e[2], at: { start: rs, length: e[2].length } });
+        }
+      }
+    } else if (mm[2] !== undefined) {
+      const s0 = base + mm.index;
+      const ys = s0 + mm[0].lastIndexOf(mm[3]);
+      out.push({ kind: "ttu", type: currentType, tupleset: mm[3], relation: mm[2], at: { start: s0, length: mm[2].length } });
+      out.push({ kind: "relation", type: currentType, relation: mm[3], at: { start: ys, length: mm[3].length } });
+    } else if (!KEYWORDS.has(mm[4])) {
+      out.push({ kind: "relation", type: currentType, relation: mm[4], at: { start: base + mm.index, length: mm[4].length } });
+    }
+  }
 }
 
 /**
@@ -207,6 +283,34 @@ export function buildMappings(anchors, defs) {
     if (!target || used.has(key)) continue;
     used.add(key);
     segs.push([a.start, a.length, target.start, target.length, SpanKindAlias]);
+  }
+  segs.sort((x, y) => x[0] - y[0]);
+  return segs;
+}
+
+/**
+ * Mappings for the `constants` variant. Unlike buildMappings, an original
+ * span may be the target of several virtual spans (one per section listed in
+ * `sections`). Verbatim (kind 0) is used where the virtual text is identical
+ * to the original; the FgaModel <-> `model` alias stays kind 2.
+ * @returns {SpanMapSegment[]}
+ */
+export function buildConstantMappings(anchors, defs, sections, kind) {
+  const segs = [];
+  const used = new Set();
+  for (const a of anchors) {
+    let target;
+    if (a.kind === "model") target = defs.model;
+    else if (!sections.includes(a.section)) continue;
+    else if (a.kind === "ref") target = a.target;
+    else if (a.kind === "type") target = defs.types.get(a.type);
+    else if (a.kind === "relation") target = defs.relations.get(`${a.type}#${a.relation}`);
+    else if (a.kind === "condition") target = defs.conditions.get(a.condition);
+    if (!target) continue;
+    const key = a.kind === "ref" ? `ref:${a.start}` : `${a.section}:${a.kind}:${a.type ?? ""}#${a.relation ?? a.condition ?? ""}`;
+    if (used.has(key)) continue; // first occurrence per section
+    used.add(key);
+    segs.push([a.start, a.length, target.start, target.length, a.kind === "model" ? SpanKindAlias : kind]);
   }
   segs.sort((x, y) => x[0] - y[0]);
   return segs;
