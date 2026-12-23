@@ -9,6 +9,6 @@
     "outDir": "out",
     "declaration": true
   },
-  "contentMappers": [{ "package": "openfga-content-mapper", "options": { "constants": true } }],
+  "contentMappers": [{ "package": "@awam/openfga-content-mapper", "options": { "constants": true } }],
   "include": ["src/*.ts"]
 }

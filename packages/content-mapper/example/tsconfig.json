@@ -7,6 +7,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "contentMappers": [{ "package": "openfga-content-mapper" }],
+  "contentMappers": [{ "package": "@awam/openfga-content-mapper" }],
   "include": ["*.ts"]
 }

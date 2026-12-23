@@ -1,4 +1,4 @@
-# openfga-content-mapper
+# @awam/openfga-content-mapper
 
 Import an [OpenFGA](https://openfga.dev) authorization model in TypeScript and get types for it:
 
@@ -21,7 +21,7 @@ Errors in the model are reported in the `.fga` file.
 You need TypeScript 7.1 or later.
 
 ```sh
-npm install --save-dev openfga-content-mapper
+npm install --save-dev @awam/openfga-content-mapper
 ```
 
 Add the mapper to `tsconfig.json`, at the top level rather than inside `compilerOptions`:
@@ -29,7 +29,7 @@ Add the mapper to `tsconfig.json`, at the top level rather than inside `compiler
 ```jsonc
 {
   "compilerOptions": { "module": "nodenext", "strict": true },
-  "contentMappers": [{ "package": "openfga-content-mapper" }]
+  "contentMappers": [{ "package": "@awam/openfga-content-mapper" }]
 }
 ```
 
@@ -63,7 +63,7 @@ Each is also exported by itself: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRela
 Turn on `constants` to get an object with every relation name:
 
 ```jsonc
-"contentMappers": [{ "package": "openfga-content-mapper", "options": { "constants": true } }]
+"contentMappers": [{ "package": "@awam/openfga-content-mapper", "options": { "constants": true } }]
 ```
 
 ```ts
@@ -79,15 +79,15 @@ Hover shows the relation's definition.
 
 | Runtime | Setup |
 | --- | --- |
-| esbuild | `import openfga from "openfga-content-mapper/esbuild"` and add `plugins: [openfga()]` |
-| Vite or Rollup | `import openfga from "openfga-content-mapper/vite"` and add `plugins: [openfga()]` |
-| Node | `node --import openfga-content-mapper/register app.js`, with the `.fga` file where the import points |
+| esbuild | `import openfga from "@awam/openfga-content-mapper/esbuild"` and add `plugins: [openfga()]` |
+| Vite or Rollup | `import openfga from "@awam/openfga-content-mapper/vite"` and add `plugins: [openfga()]` |
+| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` file where the import points |
 
 Without `constants`, use `import type`, because there is nothing to import at runtime.
 
 If `tsc` emits your JavaScript, you can write the module yourself instead of using a loader. Set
 `"outputExtensions": { ".fga": ".js" }` on the mapper's entry in `tsconfig.json`, turn on
-`rewriteRelativeImportExtensions`, and write the result of `transformToJS(source)` from `openfga-content-mapper` to
+`rewriteRelativeImportExtensions`, and write the result of `transformToJS(source)` from `@awam/openfga-content-mapper` to
 `model.js` in the output folder.
 
 ## Options
