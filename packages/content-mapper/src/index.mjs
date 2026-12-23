@@ -76,10 +76,11 @@ export function transform(content, opts = {}) {
   }
 
   // 2. DSL -> JSON -> IR -> TypeScript.
+  let ir;
   let generated;
   try {
-    const model = transformer.transformDSLToJSONObject(content);
-    generated = generate(from(model), { header: defaultHeader(baseName(opts.fileName)) });
+    ir = from(transformer.transformDSLToJSONObject(content));
+    generated = generate(ir, { header: defaultHeader(baseName(opts.fileName)) });
   } catch (err) {
     const d = toDiagnostics(err, content, lines);
     return {
@@ -102,7 +103,6 @@ export function transform(content, opts = {}) {
 
   // Experimental: append FgaRelations + `rel` after the unchanged typed output.
   const defs = locateDefinitions(content);
-  const ir = from(transformer.transformDSLToJSONObject(content));
   const extra = generateConstants(ir, defs, generated.text.length);
   /** @type {TransformResult} */
   const result = { text: generated.text + extra.text, extension: ".ts" };
