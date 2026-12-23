@@ -4,7 +4,7 @@
   "type": "module",
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "openfga-content-mapper": "file:..",
+    "@awam/openfga-content-mapper": "file:..",
     "tsx": "^4.23.16",
     "typescript": "7.1.2",
     "vite": "^8.4.5"

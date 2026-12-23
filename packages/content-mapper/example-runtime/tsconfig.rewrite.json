@@ -12,7 +12,7 @@
   },
   "contentMappers": [
     {
-      "package": "openfga-content-mapper",
+      "package": "@awam/openfga-content-mapper",
       "options": {
         "constants": true
       },
