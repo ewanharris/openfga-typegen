@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": ".",
+    "outDir": "out",
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "contentMappers": [
+    {
+      "package": "openfga-content-mapper",
+      "options": {
+        "constants": true
+      },
+      "outputExtensions": {
+        ".fga": ".js"
+      }
+    }
+  ],
+  "include": [
+    "src/*.ts"
+  ]
+}
