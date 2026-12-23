@@ -14,7 +14,7 @@ const tsIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /**
  * @param {import("./ir.mjs").Model} m
  * @param {{ relations: Map<string, { line?: string }>, types: Map<string, { line?: string }> }} [defs]
- *   from locateDefinitions(); only used for JSDoc text.
+ *   from locateDefinitions(); used for JSDoc text and in-model references.
  * @param {number} [base] offset where this text will be appended
  * @returns {{ text: string, anchors: { kind: "type"|"relation", type: string, relation?: string, section: "FgaRelations"|"rel", start: number, length: number }[] }}
  */
@@ -35,19 +35,53 @@ export function generateConstants(m, defs, base = 0) {
 
   const types = m.types.filter((t) => t.relations.length > 0);
 
+  const relationProperties = (t, indent) => {
+    for (const r of t.relations) {
+      doc(indent, defs?.relations.get(`${t.name}#${r.name}`)?.line);
+      text += `${indent}readonly `;
+      key(r.name, { kind: "relation", type: t.name, relation: r.name, section: "FgaRelations" });
+      text += `: ${JSON.stringify(r.name)};\n`;
+    }
+  };
+
+  const refs = (defs?.refs ?? []).map((r) => resolveRef(m, r));
+
+  // With `define parent: [a, b]`, the `viewer` in `viewer from parent` is both
+  // a#viewer and b#viewer. Renaming only one of them would silently drop access
+  // through the other. So both types get an interface that inherits `viewer`
+  // from a shared base: TS renames an inherited property together with its base
+  // and every other override.
+  const linked = linkedRelations(refs);
+  const bases = new Map(); // type -> names of the bases it extends
+  if (linked.length > 0) text += "\n// Relations that one `x from y` reaches on several types. They are renamed together.\n";
+  linked.forEach((group, i) => {
+    const base = `FgaLinkedRelation${i + 1}`;
+    const relation = JSON.stringify(group[0].relation);
+    text += `interface ${base} { readonly ${relation}: ${relation} }\n`;
+    for (const { type } of group) bases.set(type, [...(bases.get(type) ?? []), base]);
+  });
+  for (const t of types) {
+    if (!bases.has(t.name)) continue;
+    text += `interface ${interfaceName(t.name)} extends ${bases.get(t.name).join(", ")} {\n`;
+    relationProperties(t, "  ");
+    text += "}\n";
+  }
+
   text += "\n// Relation names as runtime constants: rel.<type>.<relation> === \"<relation>\".\n";
   text += "export interface FgaRelations {\n";
   for (const t of types) {
     doc("  ", defs?.types.get(t.name)?.line);
     text += "  readonly ";
     key(t.name, { kind: "type", type: t.name, section: "FgaRelations" });
-    text += ": {\n";
-    for (const r of t.relations) {
-      doc("    ", defs?.relations.get(`${t.name}#${r.name}`)?.line);
-      text += "    readonly ";
-      key(r.name, { kind: "relation", type: t.name, relation: r.name, section: "FgaRelations" });
-      text += `: ${JSON.stringify(r.name)};\n`;
+    if (bases.has(t.name)) {
+      // The mapped type turns the interface into a plain object type, which
+      // stays assignable to Record<string, string> and is expanded in hovers.
+      const name = interfaceName(t.name);
+      text += `: { [K in keyof ${name}]: ${name}[K] };\n`;
+      continue;
     }
+    text += ": {\n";
+    relationProperties(t, "    ");
     text += "  };\n";
   }
   text += "}\n\n";
@@ -71,11 +105,11 @@ export function generateConstants(m, defs, base = 0) {
   // References to types/relations *inside* the model (`or editor`,
   // `viewer from parent`, `[group#member]`), as indexed-access types mapped
   // back to those tokens, so references/rename from TS also cover them.
-  const refs = (defs?.refs ?? []).flatMap((r) => resolveRef(m, r));
-  if (refs.length > 0) {
+  const targets = refs.flat();
+  if (targets.length > 0) {
     text += "\n// Type and relation references inside the model (for find-references / rename).\n";
     text += "export type FgaModelReferences = [\n";
-    for (const r of refs) {
+    for (const r of targets) {
       text += "  FgaRelations[";
       const tStart = base + text.length + 1;
       text += JSON.stringify(r.type);
@@ -92,6 +126,31 @@ export function generateConstants(m, defs, base = 0) {
   }
 
   return { text, anchors };
+}
+
+/** Escapes the characters a type name can have but an identifier can't, such as `-` and `.`. */
+function interfaceName(type) {
+  return "FgaRelations_" + type.replace(/[^A-Za-z0-9_]/g, (c) => "$" + c.charCodeAt(0).toString(16));
+}
+
+/**
+ * Group the relations that have to be renamed together: those that share a
+ * reference, directly or through a chain of other relations.
+ * @param {{ type: string, relation?: string }[][]} refs the targets of each reference
+ * @returns {{ type: string, relation: string }[][]}
+ */
+function linkedRelations(refs) {
+  const groups = new Map(); // `type#relation` -> its group, a Map of such keys to targets
+  for (const targets of refs) {
+    if (targets.length < 2) continue;
+    const merged = new Map();
+    for (const { type, relation } of targets) {
+      const id = `${type}#${relation}`;
+      for (const [k, v] of groups.get(id) ?? [[id, { type, relation }]]) merged.set(k, v);
+    }
+    for (const id of merged.keys()) groups.set(id, merged);
+  }
+  return [...new Set(groups.values())].map((group) => [...group.values()]);
 }
 
 /**

@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openProject } from "./lsp.mjs";
+import { openProject as openInApi } from "./project.mjs";
 import { transform } from "../src/index.mjs";
 
 async function withProject(files, run) {
@@ -44,4 +45,75 @@ type doc
       assert.equal(transform(renamed["model.fga"]).diagnostics, undefined);
     });
   }
+});
+
+// `viewer from parent` reaches a#viewer and b#viewer, and mid's reaches
+// b#viewer and c-1#viewer, so those three are one name. The rest are not.
+const parents = (viewer) => ({
+  "model.fga": `model
+  schema 1.1
+type user
+type a
+  relations
+    define ${viewer}: [user]
+    define edit: ${viewer}
+type b
+  relations
+    define ${viewer}: [user]
+type c-1
+  relations
+    define ${viewer}: [user]
+type mid
+  relations
+    define parent: [b, c-1]
+    define viewer: ${viewer} from parent
+type unrelated
+  relations
+    define parent: [mid]
+    define viewer: [user] or viewer from parent
+type doc
+  relations
+    define parent: [a, b]
+    define viewer: [user] or ${viewer} from parent
+`,
+  "usage.ts": `import { rel } from "./model.fga";
+rel.a.${viewer};
+rel.b.${viewer};
+rel["c-1"].${viewer};
+rel.mid.viewer;
+rel.unrelated.viewer;
+rel.doc.viewer;
+`,
+});
+
+test("rename: a relation reached through several parent types is renamed on all of them", { timeout: 60_000 }, async () => {
+  const files = parents("viewer");
+  const expected = parents("reader");
+  assert.equal(transform(expected["model.fga"]).diagnostics, undefined);
+  await withProject(files, async (project) => {
+    for (const [file, cursor] of [
+      ["model.fga", "type a\n  relations\n    define v|iewer"],
+      ["model.fga", "type c-1\n  relations\n    define v|iewer"],
+      ["model.fga", "define parent: [a, b]\n    define viewer: [user] or v|iewer"],
+      ["usage.ts", "rel.b.v|iewer"],
+    ]) {
+      assert.deepEqual(await project.rename(file, cursor, "reader"), expected, cursor);
+    }
+  });
+});
+
+test("definition: each parent type's relation still leads to its own line", (t) => {
+  const project = openInApi(t, parents("viewer"), { constants: true });
+  assert.deepEqual(project.definitions("usage.ts", "rel.a.v|iewer"), ["model.fga:6 viewer"]);
+  assert.deepEqual(project.definitions("usage.ts", "rel.b.v|iewer"), ["model.fga:10 viewer"]);
+});
+
+test("rename: types that only share a relation name are left alone", { timeout: 60_000 }, async () => {
+  const files = parents("viewer");
+  await withProject(files, async (project) => {
+    const renamed = await project.rename("usage.ts", "rel.doc.v|iewer", "reader");
+    assert.equal(renamed["usage.ts"], files["usage.ts"].replace("rel.doc.viewer", "rel.doc.reader"));
+    const define = "define parent: [a, b]\n    define ";
+    assert.equal(renamed["model.fga"], files["model.fga"].replace(`${define}viewer`, `${define}reader`));
+  });
 });

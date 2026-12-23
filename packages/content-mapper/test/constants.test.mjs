@@ -34,3 +34,34 @@ test("transformToJS: plain ESM constants", async () => {
   assert.equal(mod.rel.group.member, "member");
   assert.equal(mod.rel.user, undefined);
 });
+
+const linkedModel = `model
+  schema 1.1
+type user
+type a.b
+  relations
+    define edit: [user]
+    define viewer: [user]
+type c
+  relations
+    define viewer: [user]
+type d
+  relations
+    define viewer: [user]
+type doc
+  relations
+    define parent: [a.b, c]
+    define only: [d, user]
+    define x: viewer from parent or viewer from only
+`;
+
+test("constants: relations that `x from y` reaches on several types share a base interface", () => {
+  const { text } = transform(linkedModel, { constants: true });
+  assert.match(text, /interface FgaLinkedRelation1 \{ readonly "viewer": "viewer" \}/);
+  assert.match(text, /interface FgaRelations_a\$2eb extends FgaLinkedRelation1 \{/);
+  assert.match(text, /interface FgaRelations_c extends FgaLinkedRelation1 \{/);
+  // `only` reaches viewer on one type, so d keeps the plain form
+  assert.doesNotMatch(text, /FgaRelations_d|FgaLinkedRelation2/);
+  // the common case has no extra declarations
+  assert.doesNotMatch(transform(model, { constants: true }).text, /FgaLinkedRelation|FgaRelations_/);
+});
