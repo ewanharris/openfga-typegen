@@ -78,7 +78,7 @@ export function generate(m, opts = {}) {
     .add(";\n");
   buf.add("export type FgaUser = `${FgaType}:${string}`;\n\n");
 
-  buf.add("export type FgaCondition =").add(multilineUnion(conditionMembers(m.conditions))).add(";\n\n");
+  buf.add("export type FgaCondition =").add(multilineUnion(conditionMembers(m))).add(";\n\n");
 
   buf.add("// Every relation on each type: check, expand, listObjects, listUsers, listRelations.\n");
   buf.add("export type FgaTypeRelation =")
@@ -188,15 +188,24 @@ function renderUserTypeRef(ref) {
 }
 
 /** One `{ name; context? }` member per condition; every parameter optional. */
-function conditionMembers(conds) {
-  return conds.map((c) => {
+function conditionMembers(m) {
+  const members = m.conditions.map((c) => {
     const params = c.parameters.map((p) => `${tsKey(p.name)}?: ${mapConditionType(p.type)}`);
     const context = params.length > 0 ? "{ " + params.join("; ") + " }" : "Record<string, never>";
     return new Piece("{ name: ")
       .name(c.name, { kind: "condition", condition: c.name, section: "FgaCondition" })
       .add(`; context?: ${context} }`);
   });
+  const inline = m.types.some((t) => t.relations.some((r) => r.allowedUsers.some((u) => u.condition === "$expression")));
+  return inline ? [...members, new Piece(INLINE_EXPRESSION)] : members;
 }
+
+// `[user with $expression]` lets each tuple bring its own condition. The model
+// doesn't declare it, so its shape is fixed: the CEL expression, optionally the
+// types of its parameters, and any parameter values.
+const INLINE_EXPRESSION =
+  '{ name: "$expression"; context: ' +
+  "{ expression: string; parameters?: Record<string, string>; [parameter: string]: unknown } }";
 
 /** Map an IR condition parameter type to a TypeScript type. */
 export function mapConditionType(t) {
@@ -204,7 +213,7 @@ export function mapConditionType(t) {
   if (t === "int" || t === "uint" || t === "double") return "number";
   if (t === "bool") return "boolean";
   if (t === "timestamp") return "Date";
-  if (t === "duration") return "string"; // ISO 8601 duration
+  if (t === "duration") return "string"; // Go duration, such as "1h30m"
   if (t === "any") return "unknown";
   if (t.startsWith("list<") && t.endsWith(">")) return mapConditionType(t.slice("list<".length, -1)) + "[]";
   if (t.startsWith("map<string,") && t.endsWith(">"))

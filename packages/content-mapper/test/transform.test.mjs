@@ -13,6 +13,18 @@ test("example model snapshot (regenerate with UPDATE=1)", () => {
   assert.equal(text, readFileSync(fixture("example.model.ts"), "utf8"));
 });
 
+test("$expression is a condition that the model doesn't declare", () => {
+  const src = "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define viewer: [user with $expression]\n";
+  const { text, diagnostics } = transform(src);
+  assert.equal(diagnostics, undefined);
+  assert.ok(
+    text.includes(`export type FgaCondition =
+  | { name: "$expression"; context: { expression: string; parameters?: Record<string, string>; [parameter: string]: unknown } };
+`),
+  );
+  assert.ok(text.includes('condition: Extract<FgaCondition, { name: "$expression" }>'));
+});
+
 test("syntax error -> diagnostic at the offending token", () => {
   const src = "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define viewer: [user\n";
   const { diagnostics, text } = transform(src);
