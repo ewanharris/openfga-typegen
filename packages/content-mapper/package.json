@@ -1,0 +1,27 @@
+{
+  "name": "openfga-content-mapper",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeScript content mapper that gives you types for OpenFGA .fga models",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": ["node", "server.mjs"],
+      "compilerOptions": [],
+      "extensions": [".fga"],
+      "dynamicConfig": false
+    }
+  },
+  "dependencies": {
+    "@openfga/syntax-transformer": "0.2.3"
+  },
+  "license": "Apache-2.0"
+}
