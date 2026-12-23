@@ -1,0 +1,26 @@
+model
+  schema 1.1
+
+type user
+
+type group
+  relations
+    define member: [user, group#member]
+
+type folder
+  relations
+    define owner: [user]
+    define viewer: [user, group#member] or owner
+
+type document
+  relations
+    define parent: [folder]
+    define owner: [user]
+    define editor: [user, group#member, user with non_expired]
+    define viewer: [user, user:*, group#member, user with non_expired] or editor or viewer from parent
+    define temp_viewer: [user with non_expired]
+    define can_view: viewer or owner or temp_viewer
+
+condition non_expired(current_time: timestamp, expires_at: timestamp, tags: list<string>, attrs: map<int>) {
+  current_time < expires_at
+}

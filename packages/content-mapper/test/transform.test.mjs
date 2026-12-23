@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { transform, DiagnosticCode } from "../src/index.mjs";
+
+const fixture = (name) => new URL(`./fixtures/${name}`, import.meta.url);
+const model = readFileSync(new URL("../example/model.fga", import.meta.url), "utf8");
+
+test("example model snapshot (regenerate with UPDATE=1)", () => {
+  const { text, diagnostics } = transform(model, { fileName: "/x/model.fga" });
+  assert.equal(diagnostics, undefined);
+  if (process.env.UPDATE || !existsSync(fixture("example.model.ts"))) writeFileSync(fixture("example.model.ts"), text);
+  assert.equal(text, readFileSync(fixture("example.model.ts"), "utf8"));
+});
+
+test("syntax error -> diagnostic at the offending token", () => {
+  const src = "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define viewer: [user\n";
+  const { diagnostics, text } = transform(src);
+  assert.ok(diagnostics.length >= 1);
+  assert.equal(diagnostics[0].code, DiagnosticCode.Syntax);
+  assert.match(text, /export type FgaModel = any/);
+});
+
+test("validation error -> diagnostic spans the bad identifier", () => {
+  const src = "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define viewer: [usr]\n";
+  const { diagnostics } = transform(src);
+  assert.equal(diagnostics.length, 1);
+  const d = diagnostics[0];
+  assert.equal(d.code, DiagnosticCode.Validation);
+  assert.equal(src.slice(d.start, d.start + d.length), "usr");
+  assert.match(d.messageText, /not a valid type/);
+});
+
+test("CRLF line endings keep offsets right", () => {
+  const src = "model\r\n  schema 1.1\r\ntype user\r\ntype doc\r\n  relations\r\n    define viewer: [usr]\r\n";
+  const d = transform(src).diagnostics[0];
+  assert.equal(src.slice(d.start, d.start + d.length), "usr");
+});
+
+test("mappings: ordered, disjoint in virtual space, and each span names the same identifier", () => {
+  const { text, mappings } = transform(model);
+  assert.ok(mappings.length > 0);
+  let lastEnd = 0;
+  const seenOriginal = [];
+  for (const [vs, vl, os, ol, kind] of mappings) {
+    assert.equal(kind, 2);
+    assert.ok(vs >= lastEnd, "ordered + disjoint in virtual space");
+    lastEnd = vs + vl;
+    if (text.slice(vs, vs + vl) !== "FgaModel") assert.equal(text.slice(vs, vs + vl), model.slice(os, os + ol));
+    for (const [s, e] of seenOriginal) assert.ok(os >= e || os + ol <= s, "disjoint in original");
+    seenOriginal.push([os, os + ol]);
+  }
+  // every type, relation and the condition is mapped exactly once
+  // types: user, group, folder, document (4); relations: 1 + 2 + 6 (9); conditions: 1
+  assert.equal(mappings.length, 1 + 4 + 9 + 1); // + FgaModel <-> `model`
+});
