@@ -1,0 +1,117 @@
+# openfga-content-mapper
+
+Import an [OpenFGA](https://openfga.dev) authorization model in TypeScript and get types for it:
+
+```ts
+import type { FgaModel } from "./model.fga";
+
+const tuple: FgaModel["writeTuple"] = {
+  object: "document:readme",
+  relation: "viewer", // an error if documents have no relation "viewer" that users can be assigned to
+  user: "user:anne",
+};
+```
+
+This is a [TypeScript content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/introduction.html).
+`tsc` and your editor read `model.fga` directly, so there is no generate step and no generated file to commit.
+Errors in the model are reported in the `.fga` file.
+
+## Setup
+
+You need TypeScript 7.1 or later.
+
+```sh
+npm install --save-dev openfga-content-mapper
+```
+
+Add the mapper to `tsconfig.json`, at the top level rather than inside `compilerOptions`:
+
+```jsonc
+{
+  "compilerOptions": { "module": "nodenext", "strict": true },
+  "contentMappers": [{ "package": "openfga-content-mapper" }]
+}
+```
+
+Content mappers run code from a package, so `tsc` needs a flag to allow them:
+
+```sh
+npx tsc --runExternalCode
+```
+
+VS Code runs them in trusted workspaces, once you allow it.
+
+## Types
+
+`model.fga` exports `FgaModel`, with these members:
+
+| Member | What it covers |
+| --- | --- |
+| `type` | Type names, such as `"document"` |
+| `user` | Any object, such as `"user:anne"` |
+| `writeTuple` | Tuples you can write or delete: only relations with direct assignment, their allowed users and conditions |
+| `relationTuple` | An object with any of its relations, including computed ones |
+| `typeRelation` | A type with any of its relations |
+| `condition` | Condition names, with their parameters |
+| `schemaVersion` | The version of this set of types, currently `"1"` |
+
+Each is also exported by itself: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRelationTuple`, `FgaTypeRelation` and
+`FgaCondition`.
+
+## Relation constants
+
+Turn on `constants` to get an object with every relation name:
+
+```jsonc
+"contentMappers": [{ "package": "openfga-content-mapper", "options": { "constants": true } }]
+```
+
+```ts
+import { rel } from "./model.fga";
+
+rel.document.viewer; // "viewer"
+```
+
+In the editor, go to definition, find references and rename then work between your TypeScript and the `.fga` file.
+Hover shows the relation's definition.
+
+`rel` is a runtime value, and `tsc` doesn't emit JavaScript for `.fga` files, so something else has to load them:
+
+| Runtime | Setup |
+| --- | --- |
+| esbuild | `import openfga from "openfga-content-mapper/esbuild"` and add `plugins: [openfga()]` |
+| Vite or Rollup | `import openfga from "openfga-content-mapper/vite"` and add `plugins: [openfga()]` |
+| Node | `node --import openfga-content-mapper/register app.js`, with the `.fga` file where the import points |
+
+Without `constants`, use `import type`, because there is nothing to import at runtime.
+
+If `tsc` emits your JavaScript, you can write the module yourself instead of using a loader. Set
+`"outputExtensions": { ".fga": ".js" }` on the mapper's entry in `tsconfig.json`, turn on
+`rewriteRelativeImportExtensions`, and write the result of `transformToJS(source)` from `openfga-content-mapper` to
+`model.js` in the output folder.
+
+## Options
+
+| Option | Default | |
+| --- | --- | --- |
+| `constants` | `false` | Export `rel` and the `FgaRelations` type |
+| `mappings` | `true` | Link names in TypeScript to their definitions in the `.fga` file |
+
+## Errors
+
+| Code | Meaning |
+| --- | --- |
+| `openfga1001` | Syntax error in the model |
+| `openfga1002` | Invalid model, such as an unknown type or an unused condition |
+| `openfga1003` | No types could be generated from the model |
+| `TS18068` | `tsc` was run without `--runExternalCode` |
+| `TS5023` | `contentMappers` is inside `compilerOptions`, or TypeScript is older than 7.1 |
+
+While a model has errors, everything it exports is `any`, so you only see the errors in the model itself.
+
+## Limits
+
+- Models have to be in a single file. Modular models (`fga.mod`) aren't supported.
+- `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards.
+- Plain strings such as `relation: "viewer"` are type-checked, but don't link to the `.fga` file. Use the constants
+  for that.
