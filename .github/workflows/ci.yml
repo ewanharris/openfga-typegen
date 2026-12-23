@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  # No branch filter, because stacked PRs target other feature branches.
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  content-mapper:
+    name: content-mapper (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Running src/usage.ts directly needs type stripping without a flag (22.18+).
+        node: [22, 24, 26]
+    defaults:
+      run:
+        shell: bash # adds pipefail
+        working-directory: packages/content-mapper
+    env:
+      # What example-runtime/src/usage.ts prints, however it is built or run.
+      EXPECTED_OUTPUT: '{"r":"viewer","t":{"object":"document:readme","relation":"viewer","user":"user:anne"},"folderViewer":"viewer"}'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            packages/content-mapper/package-lock.json
+            packages/content-mapper/example/package-lock.json
+            packages/content-mapper/example-runtime/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix example
+          npm ci --prefix example-runtime
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Type-check example
+        working-directory: packages/content-mapper/example
+        run: npx tsc --noEmit --runExternalCode -p .
+
+      - name: Type-check example-runtime
+        working-directory: packages/content-mapper/example-runtime
+        run: npx tsc --noEmit --runExternalCode -p .
+
+      - name: esbuild bundle
+        working-directory: packages/content-mapper/example-runtime
+        run: |
+          node esbuild.build.mjs
+          node dist/esbuild.mjs | diff <(echo "$EXPECTED_OUTPUT") -
+
+      - name: Vite bundle
+        working-directory: packages/content-mapper/example-runtime
+        run: |
+          npx vite build
+          node dist/vite/usage.js | diff <(echo "$EXPECTED_OUTPUT") -
+
+      - name: Node register hook
+        working-directory: packages/content-mapper/example-runtime
+        run: |
+          node --import @awam/openfga-content-mapper/register src/usage.ts | diff <(echo "$EXPECTED_OUTPUT") -
