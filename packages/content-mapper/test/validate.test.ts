@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { transform, transformToJS } from "../src/index.mjs";
+import { transform, transformToJS } from "../src/index.ts";
 
 const model = ({ parent = "folder with ok", folderViewer = "[user]", conditions = ["ok"] } = {}) => `model
   schema 1.1
@@ -19,7 +19,7 @@ type document
 ${conditions.map((c) => `\ncondition ${c}(x: int) {\n  x < 100\n}\n`).join("")}`;
 
 /** The diagnostics as [message, text they point at] */
-const problems = (content) =>
+const problems = (content: string): [string, string][] =>
   (transform(content).diagnostics ?? []).map((d) => [d.messageText, content.slice(d.start, d.start + d.length)]);
 
 test("accepts `x from y` when the parent has a condition", () => {
@@ -42,8 +42,8 @@ test("still reports a relation without an entry point", () => {
 test("still reports an unused condition, and only that one", () => {
   const got = problems(model({ conditions: ["ok", "spare"] }));
   assert.equal(got.length, 1);
-  assert.match(got[0][0], /`spare` condition is not used/);
-  assert.equal(got[0][1], "spare");
+  assert.match(got[0]![0], /`spare` condition is not used/);
+  assert.equal(got[0]![1], "spare");
 });
 
 test("still reports an undefined condition", () => {

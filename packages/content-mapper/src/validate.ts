@@ -1,4 +1,5 @@
-import { transformer, validator, errors } from "@openfga/syntax-transformer";
+import { transformer, validator } from "@openfga/syntax-transformer";
+import type { AuthorizationModel } from "./ir.ts";
 
 /**
  * validateDSL, with a workaround for a crash in @openfga/syntax-transformer
@@ -8,10 +9,9 @@ import { transformer, validator, errors } from "@openfga/syntax-transformer";
  *
  * Conditions make no difference to that check, and all the earlier ones have
  * passed when it runs. So validate again without them.
- * @param {string} content
- * @throws {errors.DSLSyntaxError | errors.ModelValidationError}
+ * @throws DSLSyntaxError or ModelValidationError
  */
-export function validate(content) {
+export function validate(content: string): void {
   try {
     validator.validateDSL(content);
   } catch (err) {
@@ -27,17 +27,19 @@ export function validate(content) {
  * nothing uses stay defined, so they are still reported as unused.
  * @returns the changed model, or undefined if it uses no conditions
  */
-function withoutConditions(model) {
-  const used = new Set();
+function withoutConditions(model: AuthorizationModel): AuthorizationModel | undefined {
+  const used = new Set<string>();
   for (const type of model.type_definitions ?? []) {
     for (const relation of Object.values(type.metadata?.relations ?? {})) {
-      const seen = new Set();
+      const seen = new Set<string>();
       relation.directly_related_user_types = (relation.directly_related_user_types ?? []).filter((ref) => {
         if (ref.condition) used.add(ref.condition);
         delete ref.condition;
         // [folder, folder with ok] would now be reported as a duplicate
         const key = JSON.stringify([ref.type, ref.relation, Boolean(ref.wildcard)]);
-        return !seen.has(key) && seen.add(key);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
       });
     }
   }

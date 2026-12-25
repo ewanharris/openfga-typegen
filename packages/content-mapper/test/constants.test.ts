@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { transform, transformToJS } from "../src/index.mjs";
+import { transform, transformToJS } from "../src/index.ts";
 
 const model = readFileSync(new URL("../example/model.fga", import.meta.url), "utf8");
 
@@ -15,7 +15,7 @@ test("constants: typed-union output is an unchanged prefix", () => {
 });
 
 test("constants: verbatim segments are text-identical and ordered in virtual space", () => {
-  const { text, mappings } = transform(model, { constants: true });
+  const { text, mappings = [] } = transform(model, { constants: true });
   let last = 0;
   for (const [vs, vl, os, ol, kind] of mappings) {
     assert.ok(vs >= last);

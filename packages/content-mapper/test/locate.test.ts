@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { locateDefinitions, transform } from "../src/index.mjs";
+import { transform } from "../src/index.ts";
+import { locateDefinitions } from "../src/locate.ts";
 
 const HEADER = "model\n  schema 1.1\n";
 
 /** Refs as strings, after checking that each span holds the name it stands for. */
-function refsOf(src) {
+function refsOf(src: string): string[] {
   assert.equal(transform(src).diagnostics, undefined);
   return locateDefinitions(src).refs.map((r) => {
     const text = src.slice(r.at.start, r.at.start + r.at.length);
@@ -17,7 +18,7 @@ function refsOf(src) {
 }
 
 /** Refs of `define x: <rhs>` on a type `doc` that has relations a, b, c, parent. */
-const refsIn = (rhs) =>
+const refsIn = (rhs: string) =>
   refsOf(
     `${HEADER}type user\ntype group\n  relations\n    define member: [user]\ntype doc\n  relations\n` +
       `    define a: [user with a]\n    define b: [user]\n    define c: [user]\n    define parent: [doc]\n    define x: ${rhs}\n` +
@@ -62,8 +63,8 @@ test("locate: names with dots, dashes and slashes, and names that are keywords",
     const own = `${name}#${name}`;
     assert.deepEqual(refsOf(src), ["user", name, own, name, own, `${own} from p`, `${name}#p`]);
     const defs = locateDefinitions(src);
-    assert.equal(defs.types.get(name).start, src.indexOf(`type ${name}\n`) + "type ".length);
-    assert.equal(defs.relations.get(own).start, src.indexOf(`define ${name}:`) + "define ".length);
+    assert.equal(defs.types.get(name)?.start, src.indexOf(`type ${name}\n`) + "type ".length);
+    assert.equal(defs.relations.get(own)?.start, src.indexOf(`define ${name}:`) + "define ".length);
   }
 });
 
@@ -73,7 +74,7 @@ test("locate: definitions keep their source line and ignore comments", () => {
   assert.deepEqual(defs.model, { start: src.indexOf("model"), length: 5 });
   assert.deepEqual([...defs.types.keys()], ["user", "doc"]);
   assert.deepEqual([...defs.relations.keys()], ["doc#a"]);
-  assert.equal(defs.relations.get("doc#a").line, "define a: [user] # 😀");
+  assert.equal(defs.relations.get("doc#a")?.line, "define a: [user] # 😀");
   assert.deepEqual(defs.conditions.get("c"), { start: src.indexOf("c(n"), length: 1 });
 });
 
@@ -97,7 +98,7 @@ condition cond(s: string) {
   const example = readFileSync(new URL("../example/model.fga", import.meta.url), "utf8");
   for (const lf of [tricky, example]) {
     for (const src of [lf, lf.replaceAll("\n", "\r\n")]) {
-      const { text, mappings, diagnostics } = transform(src, { constants: true });
+      const { text, mappings = [], diagnostics } = transform(src, { constants: true });
       assert.equal(diagnostics, undefined);
       const verbatim = mappings.filter((m) => m[4] === 0);
       assert.ok(verbatim.length > 10);

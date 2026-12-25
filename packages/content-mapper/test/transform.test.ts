@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { transform, DiagnosticCode } from "../src/index.mjs";
+import { transform, DiagnosticCode } from "../src/index.ts";
 
-const fixture = (name) => new URL(`./fixtures/${name}`, import.meta.url);
+const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 const model = readFileSync(new URL("../example/model.fga", import.meta.url), "utf8");
 
 test("example model snapshot (regenerate with UPDATE=1)", () => {
@@ -28,16 +28,15 @@ test("$expression is a condition that the model doesn't declare", () => {
 test("syntax error -> diagnostic at the offending token", () => {
   const src = "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define viewer: [user\n";
   const { diagnostics, text } = transform(src);
-  assert.ok(diagnostics.length >= 1);
-  assert.equal(diagnostics[0].code, DiagnosticCode.Syntax);
+  assert.equal(diagnostics?.[0]?.code, DiagnosticCode.Syntax);
   assert.match(text, /export type FgaModel = any/);
 });
 
 test("validation error -> diagnostic spans the bad identifier", () => {
   const src = "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define viewer: [usr]\n";
-  const { diagnostics } = transform(src);
+  const { diagnostics = [] } = transform(src);
   assert.equal(diagnostics.length, 1);
-  const d = diagnostics[0];
+  const d = diagnostics[0]!;
   assert.equal(d.code, DiagnosticCode.Validation);
   assert.equal(src.slice(d.start, d.start + d.length), "usr");
   assert.match(d.messageText, /not a valid type/);
@@ -45,15 +44,15 @@ test("validation error -> diagnostic spans the bad identifier", () => {
 
 test("CRLF line endings keep offsets right", () => {
   const src = "model\r\n  schema 1.1\r\ntype user\r\ntype doc\r\n  relations\r\n    define viewer: [usr]\r\n";
-  const d = transform(src).diagnostics[0];
+  const d = transform(src).diagnostics![0]!;
   assert.equal(src.slice(d.start, d.start + d.length), "usr");
 });
 
 test("mappings: ordered, disjoint in virtual space, and each span names the same identifier", () => {
-  const { text, mappings } = transform(model);
+  const { text, mappings = [] } = transform(model);
   assert.ok(mappings.length > 0);
   let lastEnd = 0;
-  const seenOriginal = [];
+  const seenOriginal: [start: number, end: number][] = [];
   for (const [vs, vl, os, ol, kind] of mappings) {
     assert.equal(kind, 2);
     assert.ok(vs >= lastEnd, "ordered + disjoint in virtual space");

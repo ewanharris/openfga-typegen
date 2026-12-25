@@ -5,10 +5,13 @@ npm ci
 npm test
 ```
 
-- `server.mjs` speaks the [content mapper protocol](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
+`npm ci` and `npm test` also build `dist/`, which is what the package runs. After a change, run `npm run build` before you
+try it in an example.
+
+- `src/server.ts` speaks the [content mapper protocol](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
   over stdio.
-- `src/index.mjs` turns `.fga` text into TypeScript, diagnostics and span mappings.
-- `test/typescript.test.mjs` runs the mapper inside TypeScript, through its API (`typescript/sync`).
+- `src/transform.ts` turns `.fga` text into TypeScript, diagnostics and span mappings.
+- `test/typescript.test.ts` runs the mapper inside TypeScript, through its API (`typescript/sync`).
 - `example/` and `example-runtime/` are projects that use the mapper. Run `npm ci` and
   `npx tsc --noEmit --runExternalCode -p .` in either.
 
