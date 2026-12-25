@@ -1,7 +1,7 @@
 // Runs the mapper inside TypeScript.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openProject } from "./project.mjs";
+import { openProject } from "./project.ts";
 
 const model = `model
   schema 1.1
@@ -22,7 +22,7 @@ export const bad: FgaModel["writeTuple"] = { object: "group:1", relation: "viewe
 `;
   const errors = openProject(t, { "model.fga": model, "usage.ts": usage }).errors();
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /^usage\.ts:3:\d+ TS2322 /);
+  assert.match(errors[0]!, /^usage\.ts:3:\d+ TS2322 /);
 });
 
 test("reports errors in the model at their place in the .fga file", (t) => {
@@ -37,7 +37,7 @@ test("reports unknown options in tsconfig.json", (t) => {
   const files = { "model.fga": model, "usage.ts": 'import type {} from "./model.fga";\n' };
   const errors = openProject(t, files, { bogus: true }).errors();
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /^tsconfig\.json:.* openfga2 Unknown openfga content mapper option 'bogus'\.$/);
+  assert.match(errors[0]!, /^tsconfig\.json:.* openfga2 Unknown openfga content mapper option 'bogus'\.$/);
 });
 
 test("constants link TypeScript to the .fga file", (t) => {

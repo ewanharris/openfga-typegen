@@ -2,15 +2,15 @@
 // Pure (no I/O), so it can be unit tested without TypeScript.
 
 import { transformer, errors } from "@openfga/syntax-transformer";
-import { from } from "./ir.mjs";
-import { generate, defaultHeader } from "./typescript.mjs";
-import { generateConstants, generateConstantsJS } from "./constants.mjs";
-import { locateDefinitions } from "./locate.mjs";
-import { validate } from "./validate.mjs";
-
-export { from } from "./ir.mjs";
-export { generate } from "./typescript.mjs";
-export { locateDefinitions } from "./locate.mjs";
+import { errorMessage, from } from "./ir.ts";
+import type { Model } from "./ir.ts";
+import { generate, defaultHeader } from "./typescript.ts";
+import type { Anchor } from "./typescript.ts";
+import { generateConstants, generateConstantsJS } from "./constants.ts";
+import type { ConstantAnchor } from "./constants.ts";
+import { locateDefinitions } from "./locate.ts";
+import type { Definitions, Span } from "./locate.ts";
+import { validate } from "./validate.ts";
 
 // Mapper-authored diagnostic codes. TS prefixes them with the diagnosticSource
 // ("openfga"), e.g. "openfga1001".
@@ -19,22 +19,51 @@ export const DiagnosticCode = {
   Validation: 1002,
   Generate: 1003,
   Internal: 1099,
-};
+} as const;
 
 // SpanMapKind / SpanMapFeature from contentmapper.schema.json
 const SpanKindVerbatim = 0;
 const SpanKindAlias = 2;
 
-// Experimental `constants` option: which generated sections map a type /
-// relation name back to its definition in the .fga. Several sections may map
-// to the same original span.
-const DEFAULT_CONSTANT_SECTIONS = ["FgaRelations", "rel", "refs"];
+// Parts of the `constants` output whose names map back to the .fga file.
+// Several parts may map to the same original span.
+const CONSTANT_SECTIONS = ["FgaRelations", "rel", "refs"];
 
-/**
- * @typedef {{ messageText: string, start: number, length: number, code: number }} Diagnostic
- * @typedef {[number, number, number, number, number, number?]} SpanMapSegment
- * @typedef {{ text: string, extension: ".ts", mappings?: SpanMapSegment[], diagnostics?: Diagnostic[] }} TransformResult
- */
+/** A problem in the `.fga` source. Offsets are UTF-16 code units. */
+export interface Diagnostic {
+  messageText: string;
+  start: number;
+  length: number;
+  code: number;
+}
+
+/** Links a span of the generated TypeScript to a span of the `.fga` source. */
+export type SpanMapSegment = [
+  virtualStart: number,
+  virtualLength: number,
+  originalStart: number,
+  originalLength: number,
+  kind: number,
+  features?: number,
+];
+
+export interface TransformOptions {
+  /** Name of the model file, used in the header comment. */
+  fileName?: string | undefined;
+  /** Return `mappings`. Default: true. */
+  mappings?: boolean | undefined;
+  /** Also generate the `rel` constants. Default: false. */
+  constants?: boolean | undefined;
+}
+
+export interface TransformResult {
+  /** The generated TypeScript, or a module of `any` types if the model has errors. */
+  text: string;
+  extension: ".ts";
+  mappings?: SpanMapSegment[];
+  /** Present only if the model has errors. */
+  diagnostics?: Diagnostic[];
+}
 
 /**
  * Fallback module returned when the model does not parse/validate. Every export
@@ -55,14 +84,12 @@ export const rel: any = {};
 `;
 
 /**
- * @param {string} content original .fga source
- * @param {{ fileName?: string, mappings?: boolean, constants?: boolean, constantSections?: string[], constantKind?: 0 | 2 }} [opts]
- * @returns {TransformResult}
+ * Turn the text of an `.fga` model into TypeScript. Model errors are returned
+ * as `diagnostics`, not thrown.
  */
-export function transform(content, opts = {}) {
+export function transform(content: string, opts: TransformOptions = {}): TransformResult {
   const lines = lineStarts(content);
-  /** @type {Diagnostic[]} */
-  const diagnostics = [];
+  const diagnostics: Diagnostic[] = [];
 
   // 1. Syntax + semantic validation. validate throws DSLSyntaxError or
   //    ModelValidationError, each with .errors[] carrying zero-based
@@ -77,8 +104,8 @@ export function transform(content, opts = {}) {
   }
 
   // 2. DSL -> JSON -> IR -> TypeScript.
-  let ir;
-  let generated;
+  let ir: Model;
+  let generated: { text: string; anchors: Anchor[] };
   try {
     ir = from(transformer.transformDSLToJSONObject(content));
     generated = generate(ir, { header: defaultHeader(baseName(opts.fileName)) });
@@ -89,43 +116,35 @@ export function transform(content, opts = {}) {
       extension: ".ts",
       diagnostics: d.length
         ? d
-        : [{ messageText: `openfga: ${err?.message ?? err}`, start: 0, length: 0, code: DiagnosticCode.Generate }],
+        : [{ messageText: `openfga: ${errorMessage(err)}`, start: 0, length: 0, code: DiagnosticCode.Generate }],
     };
   }
 
   if (!opts.constants) {
-    /** @type {TransformResult} */
-    const result = { text: generated.text, extension: ".ts" };
+    const result: TransformResult = { text: generated.text, extension: ".ts" };
     if (opts.mappings !== false) {
       result.mappings = buildMappings(generated.anchors, locateDefinitions(content));
     }
     return result;
   }
 
-  // Experimental: append FgaRelations + `rel` after the unchanged typed output.
+  // Append FgaRelations + `rel` after the unchanged typed output.
   const defs = locateDefinitions(content);
   const extra = generateConstants(ir, defs, generated.text.length);
-  /** @type {TransformResult} */
-  const result = { text: generated.text + extra.text, extension: ".ts" };
+  const result: TransformResult = { text: generated.text + extra.text, extension: ".ts" };
   if (opts.mappings !== false) {
-    result.mappings = buildConstantMappings(
-      [...generated.anchors, ...extra.anchors],
-      defs,
-      opts.constantSections ?? DEFAULT_CONSTANT_SECTIONS,
-      opts.constantKind ?? SpanKindVerbatim,
-    );
+    result.mappings = buildConstantMappings([...generated.anchors, ...extra.anchors], defs);
   }
   return result;
 }
 
-const fallback = (opts) => (opts.constants ? FALLBACK + FALLBACK_CONSTANTS : FALLBACK);
+const fallback = (opts: TransformOptions) => (opts.constants ? FALLBACK + FALLBACK_CONSTANTS : FALLBACK);
 
 /**
- * Plain-JS module for bundler plugins / loaders: `export const rel = {...}`.
- * Throws with the mapper diagnostics if the model has errors.
- * @param {string} content
+ * Turn the text of an `.fga` model into a JavaScript module that exports the
+ * `rel` constants. Throws if the model has errors.
  */
-export function transformToJS(content) {
+export function transformToJS(content: string): string {
   validate(content);
   return generateConstantsJS(from(transformer.transformDSLToJSONObject(content)));
 }
@@ -133,8 +152,8 @@ export function transformToJS(content) {
 // ---------------------------------------------------------------------------
 // Diagnostics
 
-/** @param {string} text @returns {number[]} offset of the start of each line */
-export function lineStarts(text) {
+/** The offset of the start of each line. */
+function lineStarts(text: string): number[] {
   const starts = [0];
   for (let i = 0; i < text.length; i++) {
     if (text.charCodeAt(i) === 10 /* \n */) starts.push(i + 1);
@@ -142,21 +161,20 @@ export function lineStarts(text) {
   return starts;
 }
 
-function offsetOf(lines, content, line, column) {
-  if (line == null || line < 0) return 0;
+function offsetOf(lines: number[], content: string, line: number, column = 0): number {
+  if (line < 0) return 0;
   if (line >= lines.length) return content.length;
-  const lineEnd = line + 1 < lines.length ? lines[line + 1] - 1 : content.length;
-  return Math.min(lines[line] + Math.max(column ?? 0, 0), lineEnd);
+  const lineEnd = line + 1 < lines.length ? lines[line + 1]! - 1 : content.length;
+  return Math.min(lines[line]! + Math.max(column, 0), lineEnd);
 }
 
 /**
  * Convert syntax-transformer errors into content-mapper diagnostics
  * (UTF-16 offsets in the original file). Antlr columns are code-unit
  * based for BMP text, so this is exact for ASCII models.
- * @returns {Diagnostic[]}
  */
-export function toDiagnostics(err, content, lines = lineStarts(content)) {
-  const list = Array.isArray(err?.errors) ? err.errors : [err];
+function toDiagnostics(err: unknown, content: string, lines: number[]): Diagnostic[] {
+  const list: unknown[] = err instanceof errors.BaseMultiError ? err.errors : [err];
   const code =
     err instanceof errors.DSLSyntaxError
       ? DiagnosticCode.Syntax
@@ -165,14 +183,12 @@ export function toDiagnostics(err, content, lines = lineStarts(content)) {
         : DiagnosticCode.Internal;
 
   return list.map((e) => {
-    const msg = e?.msg ?? e?.message ?? String(e);
-    if (!e?.line) {
-      return { messageText: msg, start: 0, length: 0, code };
-    }
+    const messageText = e instanceof errors.BaseError ? e.msg : errorMessage(e);
+    if (!(e instanceof errors.BaseError) || !e.line) return { messageText, start: 0, length: 0, code };
     const start = offsetOf(lines, content, e.line.start, e.column?.start);
     let end = offsetOf(lines, content, e.line.end ?? e.line.start, e.column?.end ?? e.column?.start);
     if (end < start) end = start;
-    return { messageText: msg, start, length: end - start, code };
+    return { messageText, start, length: end - start, code };
   });
 }
 
@@ -186,15 +202,13 @@ export function toDiagnostics(err, content, lines = lineStarts(content)) {
  * definition can be the target of only one virtual span. We map the first
  * occurrence of each name: types in `FgaType`, relations in
  * `FgaTypeRelation`, conditions in `FgaCondition`.
- * @returns {SpanMapSegment[]}
  */
-export function buildMappings(anchors, defs) {
-  const used = new Set();
-  /** @type {SpanMapSegment[]} */
-  const segs = [];
+function buildMappings(anchors: Anchor[], defs: Definitions): SpanMapSegment[] {
+  const used = new Set<string>();
+  const segs: SpanMapSegment[] = [];
   for (const a of anchors) {
-    let target;
-    let key;
+    let target: Span | null | undefined;
+    let key = "";
     if (a.kind === "model") {
       // `interface FgaModel` <-> the `model` keyword
       key = "m";
@@ -219,33 +233,43 @@ export function buildMappings(anchors, defs) {
 
 /**
  * Mappings for the `constants` variant. Unlike buildMappings, an original
- * span may be the target of several virtual spans (one per section listed in
- * `sections`). Verbatim (kind 0) is used where the virtual text is identical
+ * span may be the target of several virtual spans (one per section in
+ * CONSTANT_SECTIONS). Verbatim (kind 0) is used where the virtual text is identical
  * to the original; the FgaModel <-> `model` alias stays kind 2.
- * @returns {SpanMapSegment[]}
  */
-export function buildConstantMappings(anchors, defs, sections, kind) {
-  const segs = [];
-  const used = new Set();
+function buildConstantMappings(anchors: (Anchor | ConstantAnchor)[], defs: Definitions): SpanMapSegment[] {
+  const segs: SpanMapSegment[] = [];
+  const used = new Set<string>();
   for (const a of anchors) {
-    let target;
-    if (a.kind === "model") target = defs.model;
-    else if (!sections.includes(a.section)) continue;
-    else if (a.kind === "ref") target = a.target;
-    else if (a.kind === "type") target = defs.types.get(a.type);
-    else if (a.kind === "relation") target = defs.relations.get(`${a.type}#${a.relation}`);
-    else if (a.kind === "condition") target = defs.conditions.get(a.condition);
+    let target: Span | null | undefined;
+    let key: string;
+    if (a.kind === "model") {
+      target = defs.model;
+      key = "model";
+    } else if (!CONSTANT_SECTIONS.includes(a.section)) {
+      continue;
+    } else if (a.kind === "ref") {
+      target = a.target;
+      key = `ref:${a.start}`;
+    } else if (a.kind === "type") {
+      target = defs.types.get(a.type);
+      key = `${a.section}:${a.type}`;
+    } else if (a.kind === "relation") {
+      target = defs.relations.get(`${a.type}#${a.relation}`);
+      key = `${a.section}:${a.type}#${a.relation}`;
+    } else {
+      continue; // conditions have no constants
+    }
     if (!target) continue;
-    const key = a.kind === "ref" ? `ref:${a.start}` : `${a.section}:${a.kind}:${a.type ?? ""}#${a.relation ?? a.condition ?? ""}`;
     if (used.has(key)) continue; // first occurrence per section
     used.add(key);
-    segs.push([a.start, a.length, target.start, target.length, a.kind === "model" ? SpanKindAlias : kind]);
+    segs.push([a.start, a.length, target.start, target.length, a.kind === "model" ? SpanKindAlias : SpanKindVerbatim]);
   }
   segs.sort((x, y) => x[0] - y[0]);
   return segs;
 }
 
-function baseName(fileName) {
+function baseName(fileName: string | undefined): string | undefined {
   if (!fileName) return undefined;
   const i = Math.max(fileName.lastIndexOf("/"), fileName.lastIndexOf("\\"));
   return fileName.slice(i + 1);

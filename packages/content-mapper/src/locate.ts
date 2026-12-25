@@ -8,61 +8,73 @@
 // objects from the same copy it was built on.
 
 import { createRequire } from "node:module";
+import type * as Antlr from "antlr4";
+import type LexerClass from "@openfga/syntax-transformer/dist/gen/OpenFGALexer.js";
+import type ParserClass from "@openfga/syntax-transformer/dist/gen/OpenFGAParser.js";
+import type ListenerClass from "@openfga/syntax-transformer/dist/gen/OpenFGAParserListener.js";
 
 const require = createRequire(import.meta.url);
-const Lexer = require("@openfga/syntax-transformer/dist/gen/OpenFGALexer").default;
-const Parser = require("@openfga/syntax-transformer/dist/gen/OpenFGAParser").default;
-const Listener = require("@openfga/syntax-transformer/dist/gen/OpenFGAParserListener").default;
-const antlr = createRequire(require.resolve("@openfga/syntax-transformer"))("antlr4");
+const Lexer: typeof LexerClass = require("@openfga/syntax-transformer/dist/gen/OpenFGALexer").default;
+const Parser: typeof ParserClass = require("@openfga/syntax-transformer/dist/gen/OpenFGAParser").default;
+const Listener: typeof ListenerClass = require("@openfga/syntax-transformer/dist/gen/OpenFGAParserListener").default;
+const antlr: typeof Antlr = createRequire(require.resolve("@openfga/syntax-transformer"))("antlr4");
 
-/**
- * @typedef {{ start: number, length: number }} Span UTF-16 offsets in the original text
- * @typedef {{ kind: "type", type: string, at: Span }
- *   | { kind: "relation", type: string, relation: string, at: Span }
- *   | { kind: "ttu", type: string, tupleset: string, relation: string, at: Span }} Ref
- *   "ttu" is the `relation` in `relation from tupleset`.
- * @typedef {{ model: Span | null, types: Map<string, Span & { line: string }>,
- *   relations: Map<string, Span & { line: string }>, conditions: Map<string, Span>, refs: Ref[] }} Definitions
- *   `relations` is keyed by `type#relation`; `line` is the trimmed source line.
- */
+/** UTF-16 offsets in the original text. */
+export interface Span {
+  start: number;
+  length: number;
+}
+
+/** A name used inside the model. "ttu" is the `relation` in `relation from tupleset`. */
+export type Ref =
+  | { kind: "type"; type: string; at: Span }
+  | { kind: "relation"; type: string; relation: string; at: Span }
+  | { kind: "ttu"; type: string; tupleset: string; relation: string; at: Span };
+
+export interface Definitions {
+  model: Span | null;
+  /** `line` is the trimmed source line. */
+  types: Map<string, Span & { line: string }>;
+  /** Keyed by `type#relation`. */
+  relations: Map<string, Span & { line: string }>;
+  conditions: Map<string, Span>;
+  refs: Ref[];
+}
 
 /**
  * The same comment and whitespace stripping the transformer does before it
  * parses. It only cuts the end of a line or empties it, so the line and column
  * of every remaining token are also right for the original text.
  */
-function stripComments(line) {
+function stripComments(line: string): string {
   if (line.trimStart()[0] === "#") return "";
-  return line.split(" #")[0].trimEnd();
+  return line.split(" #")[0]!.trimEnd();
 }
 
 /**
  * Locate definitions and in-model references. Expects a model that already
  * parsed without errors. `extend type` (modular models) is not handled.
- * @param {string} content
- * @returns {Definitions}
  */
-export function locateDefinitions(content) {
+export function locateDefinitions(content: string): Definitions {
   const lines = content.split("\n");
-  const starts = [];
+  const starts: number[] = [];
   let offset = 0;
   for (const line of lines) {
     starts.push(offset);
     offset += line.length + 1;
   }
 
-  const lexer = new Lexer(new antlr.InputStream(lines.map(stripComments).join("\n")));
+  const lexer = new Lexer(new antlr.CharStream(lines.map(stripComments).join("\n")));
   const parser = new Parser(new antlr.CommonTokenStream(lexer));
   lexer.removeErrorListeners();
   parser.removeErrorListeners();
 
   // Every name in the grammar is a single token. ANTLR lines are one-based.
-  const span = (token) => ({ start: starts[token.line - 1] + token.column, length: token.text.length });
-  const defSpan = (token) => ({ ...span(token), line: lines[token.line - 1].trim() });
+  const span = (token: Antlr.Token): Span => ({ start: starts[token.line - 1]! + token.column, length: token.text.length });
+  const defSpan = (token: Antlr.Token) => ({ ...span(token), line: lines[token.line - 1]!.trim() });
 
-  /** @type {Definitions} */
-  const defs = { model: null, types: new Map(), relations: new Map(), conditions: new Map(), refs: [] };
-  let type = null; // the type whose relations are being walked
+  const defs: Definitions = { model: null, types: new Map(), relations: new Map(), conditions: new Map(), refs: [] };
+  let type = ""; // the type whose relations are being walked
 
   const listener = new Listener();
   listener.enterModelHeader = (ctx) => {
@@ -70,7 +82,7 @@ export function locateDefinitions(content) {
     if (token) defs.model = span(token);
   };
   listener.enterTypeDef = (ctx) => {
-    type = null;
+    type = "";
     if (!ctx._typeName || ctx.EXTEND()) return;
     type = ctx._typeName.getText();
     defs.types.set(type, defSpan(ctx._typeName.start));

@@ -7,14 +7,18 @@
 // many projects, so per-project state is keyed by projectHandle. Logs go to
 // stderr only (stdout is the protocol channel).
 
-import { transform } from "./src/index.mjs";
+import { errorMessage } from "./ir.ts";
+import { transform } from "./transform.ts";
 
-const log = (...args) => {
+const log = (...args: unknown[]) => {
   if (process.env.OPENFGA_MAPPER_DEBUG) console.error("[openfga-mapper]", ...args);
 };
 
-/** @type {Map<string, { configFileName: string, options: any }>} */
-const projects = new Map();
+interface Project {
+  mappings: boolean;
+  constants: boolean;
+}
+const projects = new Map<string, Project>();
 
 // JSON-RPC error codes
 const InvalidParams = -32602;
@@ -22,16 +26,26 @@ const MethodNotFound = -32601;
 const InternalError = -32603;
 
 class RpcError extends Error {
-  constructor(code, message) {
+  code: number;
+  constructor(code: number, message: string) {
     super(message);
     this.code = code;
   }
 }
 
-const handlers = {
+// Everything here comes from another process, so fields are checked before use.
+type Params = Record<string, unknown> | null | undefined;
+
+interface OptionDiagnostic {
+  path: (string | number)[];
+  messageText: string;
+  code: number;
+}
+
+const handlers: Record<string, (params: Params) => unknown> = {
   initialize(params) {
     log("initialize", JSON.stringify(params));
-    const encodings = params?.positionEncodings ?? [];
+    const encodings: unknown[] = Array.isArray(params?.positionEncodings) ? params.positionEncodings : [];
     if (!encodings.includes("utf-16")) {
       throw new RpcError(InvalidParams, `host does not accept utf-16 positions (offered: ${encodings.join(", ")})`);
     }
@@ -41,22 +55,22 @@ const handlers = {
   openProject(params) {
     const { projectHandle, configFileName, options } = params ?? {};
     if (typeof projectHandle !== "string") throw new RpcError(InvalidParams, "projectHandle is required");
-    projects.set(projectHandle, { configFileName, options });
+    const project: Project = { mappings: true, constants: false };
+    projects.set(projectHandle, project);
     log("openProject", projectHandle, configFileName, JSON.stringify(options));
 
-    /** @type {{ path: (string|number)[], messageText: string, code: number }[]} */
-    const optionDiagnostics = [];
+    const optionDiagnostics: OptionDiagnostic[] = [];
     if (options !== undefined && options !== null) {
       if (typeof options !== "object" || Array.isArray(options)) {
         optionDiagnostics.push({ path: [], messageText: "openfga content mapper options must be an object", code: 1 });
       } else {
-        for (const key of Object.keys(options)) {
-          if (key === "constantSections" || key === "constantKind") {
-            // experimental, unchecked
-          } else if (key !== "mappings" && key !== "constants") {
+        for (const [key, value] of Object.entries(options)) {
+          if (key !== "mappings" && key !== "constants") {
             optionDiagnostics.push({ path: [key], messageText: `Unknown openfga content mapper option '${key}'.`, code: 2 });
-          } else if (typeof options[key] !== "boolean") {
+          } else if (typeof value !== "boolean") {
             optionDiagnostics.push({ path: [key], messageText: `'${key}' must be a boolean.`, code: 3 });
+          } else {
+            project[key] = value;
           }
         }
       }
@@ -67,23 +81,20 @@ const handlers = {
 
   transform(params) {
     const { fileName, content, projectHandle } = params ?? {};
-    const project = projects.get(projectHandle);
+    const project = typeof projectHandle === "string" ? projects.get(projectHandle) : undefined;
     if (!project) throw new RpcError(InvalidParams, `unknown projectHandle ${projectHandle}`);
     if (typeof content !== "string") throw new RpcError(InvalidParams, "content must be a string");
     const t0 = performance.now();
     const result = transform(content, {
-      fileName,
-      mappings: project.options?.mappings !== false,
-      constants: project.options?.constants === true || process.env.OPENFGA_MAPPER_CONSTANTS === "1",
-      constantSections: project.options?.constantSections ?? process.env.OPENFGA_MAPPER_SECTIONS?.split(","),
-      constantKind: project.options?.constantKind ?? (process.env.OPENFGA_MAPPER_KIND ? Number(process.env.OPENFGA_MAPPER_KIND) : undefined),
+      fileName: typeof fileName === "string" ? fileName : undefined,
+      ...project,
     });
     log("transform", fileName, `${(performance.now() - t0).toFixed(1)}ms`, `diagnostics=${result.diagnostics?.length ?? 0}`);
     return result;
   },
 
   closeProject(params) {
-    projects.delete(params?.projectHandle);
+    if (typeof params?.projectHandle === "string") projects.delete(params.projectHandle);
     log("closeProject", params?.projectHandle);
     return null;
   },
@@ -95,10 +106,9 @@ const handlers = {
 // hand) and answer in whichever framing the request used.
 
 let buffer = Buffer.alloc(0);
-/** @type {"header" | "ndjson" | undefined} */
-let framing;
+let framing: "header" | "ndjson" | undefined;
 
-function send(msg) {
+function send(msg: object): void {
   const body = Buffer.from(JSON.stringify(msg), "utf8");
   if (framing === "ndjson") {
     process.stdout.write(Buffer.concat([body, Buffer.from("\n")]));
@@ -107,12 +117,12 @@ function send(msg) {
   }
 }
 
-function dispatch(raw) {
-  let msg;
+function dispatch(raw: string): void {
+  let msg: { id?: string | number | null; method: string; params?: Params };
   try {
     msg = JSON.parse(raw);
   } catch (err) {
-    send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: `Parse error: ${err.message}` } });
+    send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: `Parse error: ${errorMessage(err)}` } });
     return;
   }
   const isRequest = msg.id !== undefined && msg.id !== null;
@@ -131,11 +141,11 @@ function dispatch(raw) {
     const result = handler(msg.params);
     send({ jsonrpc: "2.0", id: msg.id, result: result === undefined ? null : result });
   } catch (err) {
-    console.error("[openfga-mapper] error in", msg.method, err?.stack ?? err);
+    console.error("[openfga-mapper] error in", msg.method, err);
     send({
       jsonrpc: "2.0",
       id: msg.id,
-      error: { code: err instanceof RpcError ? err.code : InternalError, message: String(err?.message ?? err) },
+      error: { code: err instanceof RpcError ? err.code : InternalError, message: errorMessage(err) },
     });
   }
 }
@@ -179,7 +189,7 @@ function pump() {
   }
 }
 
-process.stdin.on("data", (chunk) => {
+process.stdin.on("data", (chunk: Buffer) => {
   buffer = Buffer.concat([buffer, chunk]);
   pump();
 });
@@ -188,7 +198,7 @@ process.stdin.on("end", () => {
   log("stdin closed, exiting");
   process.exit(0);
 });
-process.stdout.on("error", (err) => {
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EPIPE") process.exit(0);
   throw err;
 });

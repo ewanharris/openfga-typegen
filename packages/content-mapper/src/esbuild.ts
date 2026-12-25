@@ -1,8 +1,9 @@
 // esbuild plugin: `import { rel } from "./model.fga"` -> plain JS constants.
 import { readFile } from "node:fs/promises";
-import { transformToJS } from "./index.mjs";
+import type { Plugin } from "esbuild";
+import { transformToJS } from "./index.ts";
 
-export default function openfga() {
+export default function openfga(): Plugin {
   return {
     name: "openfga",
     setup(build) {

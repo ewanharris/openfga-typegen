@@ -4,22 +4,26 @@
   "private": true,
   "description": "TypeScript content mapper that gives you types for OpenFGA .fga models",
   "type": "module",
-  "main": "./src/index.mjs",
+  "main": "./dist/index.js",
   "exports": {
-    ".": "./src/index.mjs",
-    "./esbuild": "./src/esbuild.mjs",
-    "./vite": "./src/vite.mjs",
-    "./register": "./src/node-register.mjs",
+    ".": "./dist/index.js",
+    "./esbuild": "./dist/esbuild.js",
+    "./vite": "./dist/vite.js",
+    "./register": "./dist/node-register.js",
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc -p .",
+    "pretest": "npm run build && npm run typecheck",
+    "test": "node --test test/*.test.ts"
   },
   "typescript": {
     "contentMapper": {
       "exec": [
         "node",
-        "server.mjs"
+        "dist/server.js"
       ],
       "compilerOptions": [],
       "extensions": [
@@ -33,6 +37,10 @@
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "typescript": "7.1.2"
+    "@types/node": "^22.20.8",
+    "antlr4": "^4.13.2",
+    "esbuild": "^0.28.2",
+    "typescript": "7.1.2",
+    "vite": "^8.4.6"
   }
 }

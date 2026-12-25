@@ -1,5 +1,5 @@
 // A small client for `tsc --lsp`, for renames: TypeScript's API (see
-// project.mjs) covers the rest, but has no rename.
+// project.ts) covers the rest, but has no rename.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,9 +9,25 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const tsc = fileURLToPath(new URL("bin/tsc", import.meta.resolve("typescript/package.json")));
 
-/** @param {Record<string, string>} files file name -> content */
-export async function openProject(files) {
-  const { name } = JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf8"));
+/** File name to content. */
+export type Files = Record<string, string>;
+export type LspProject = Awaited<ReturnType<typeof openProject>>;
+
+interface Position {
+  line: number;
+  character: number;
+}
+interface TextEdit {
+  range: { start: Position; end: Position };
+  newText: string;
+}
+interface WorkspaceEdit {
+  changes?: Record<string, TextEdit[]>;
+  documentChanges?: { textDocument: { uri: string }; edits: TextEdit[] }[];
+}
+
+export async function openProject(files: Files) {
+  const { name }: { name: string } = JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf8"));
   const dir = mkdtempSync(path.join(tmpdir(), "fga-lsp-"));
   const link = path.join(dir, "node_modules", name);
   mkdirSync(path.dirname(link), { recursive: true });
@@ -27,10 +43,10 @@ export async function openProject(files) {
   const proc = spawn(process.execPath, [tsc, "--lsp", "--stdio"], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
   const exited = new Promise((resolve) => proc.on("exit", resolve));
   proc.stdin.on("error", () => {}); // requests report a dead server
-  const pending = new Map();
+  const pending = new Map<number, { resolve: (result: any) => void; reject: (error: Error) => void }>();
   let nextId = 0;
   let buffer = Buffer.alloc(0);
-  const send = (message) => {
+  const send = (message: object) => {
     const body = JSON.stringify({ jsonrpc: "2.0", ...message });
     proc.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
   };
@@ -39,41 +55,42 @@ export async function openProject(files) {
     for (;;) {
       const headerEnd = buffer.indexOf("\r\n\r\n");
       if (headerEnd < 0) return;
-      const end = headerEnd + 4 + Number(/Content-Length: (\d+)/i.exec(buffer.subarray(0, headerEnd))[1]);
+      const end = headerEnd + 4 + Number(/Content-Length: (\d+)/i.exec(buffer.toString("utf8", 0, headerEnd))![1]);
       if (buffer.length < end) return;
-      const message = JSON.parse(buffer.subarray(headerEnd + 4, end));
+      const message = JSON.parse(buffer.toString("utf8", headerEnd + 4, end));
       buffer = buffer.subarray(end);
       if (message.method && message.id !== undefined) {
         const result = message.method === "workspace/configuration" ? message.params.items.map(() => null) : null;
         send({ id: message.id, result });
-      } else if (pending.has(message.id)) {
-        const { resolve, reject } = pending.get(message.id);
+      } else {
+        const waiting = pending.get(message.id);
         pending.delete(message.id);
-        if (message.error) reject(new Error(message.error.message));
-        else resolve(message.result);
+        if (message.error) waiting?.reject(new Error(message.error.message));
+        else waiting?.resolve(message.result);
       }
     }
   });
   exited.then(() => {
     for (const { reject } of pending.values()) reject(new Error("tsc --lsp exited"));
   });
-  const request = (method, params) =>
-    new Promise((resolve, reject) => {
+  const request = <T>(method: string, params?: object) =>
+    new Promise<T>((resolve, reject) => {
       if (proc.exitCode !== null || proc.signalCode !== null) throw new Error("tsc --lsp exited");
       pending.set(++nextId, { resolve, reject });
       send({ id: nextId, method, params });
     });
 
-  const uriOf = (file) => pathToFileURL(path.join(dir, file)).href;
-  const fileOf = (uri) => path.basename(fileURLToPath(uri));
+  const uriOf = (file: string) => pathToFileURL(path.join(dir, file)).href;
+  const fileOf = (uri: string) => path.basename(fileURLToPath(uri));
   /** `marked` is a snippet of the file with `|` at the cursor. */
-  const at = (file, marked) => {
-    const start = files[file].indexOf(marked.replace("|", ""));
+  const at = (file: string, marked: string) => {
+    const text = files[file]!;
+    const start = text.indexOf(marked.replace("|", ""));
     if (start < 0) throw new Error(`not found in ${file}: ${marked}`);
-    const before = files[file].slice(0, start + marked.indexOf("|")).split("\n");
-    return { textDocument: { uri: uriOf(file) }, position: { line: before.length - 1, character: before.at(-1).length } };
+    const before = text.slice(0, start + marked.indexOf("|")).split("\n");
+    return { textDocument: { uri: uriOf(file) }, position: { line: before.length - 1, character: before.at(-1)!.length } };
   };
-  const offset = (text, { line, character }) =>
+  const offset = (text: string, { line, character }: Position) =>
     text.split("\n").slice(0, line).reduce((sum, l) => sum + l.length + 1, 0) + character;
 
   await request("initialize", {
@@ -85,29 +102,30 @@ export async function openProject(files) {
   });
   send({ method: "initialized", params: {} });
   // Open TypeScript files first: they bring model.fga into the project.
-  for (const file of Object.keys(files).sort((a, b) => b.endsWith(".ts") - a.endsWith(".ts"))) {
+  for (const file of Object.keys(files).sort((a, b) => Number(b.endsWith(".ts")) - Number(a.endsWith(".ts")))) {
     const languageId = file.endsWith(".ts") ? "typescript" : "openfga";
     send({ method: "textDocument/didOpen", params: { textDocument: { uri: uriOf(file), languageId, version: 1, text: files[file] } } });
   }
 
   return {
     /** The files after renaming the symbol at the cursor. */
-    async rename(file, marked, newName) {
-      const edit = await request("textDocument/rename", { ...at(file, marked), newName });
+    async rename(file: string, marked: string, newName: string): Promise<Files> {
+      const edit = await request<WorkspaceEdit | null>("textDocument/rename", { ...at(file, marked), newName });
       const result = { ...files };
-      const changes = [
+      const changes: [uri: string, edits: TextEdit[]][] = [
         ...Object.entries(edit?.changes ?? {}),
-        ...(edit?.documentChanges ?? []).map((d) => [d.textDocument.uri, d.edits]),
+        ...(edit?.documentChanges ?? []).map((d): [string, TextEdit[]] => [d.textDocument.uri, d.edits]),
       ];
       for (const [uri, edits] of changes) {
-        const text = files[fileOf(uri)];
-        const spans = edits.map((e) => [offset(text, e.range.start), offset(text, e.range.end), e.newText]);
+        const file = fileOf(uri);
+        const text = files[file]!;
+        const spans = edits.map((e): [number, number, string] => [offset(text, e.range.start), offset(text, e.range.end), e.newText]);
         spans.sort((a, b) => b[0] - a[0]);
         let next = text.length;
         for (const [start, end, newText] of spans) {
           if (end > next) throw new Error("overlapping edits");
           next = start;
-          result[fileOf(uri)] = result[fileOf(uri)].slice(0, start) + newText + result[fileOf(uri)].slice(end);
+          result[file] = result[file]!.slice(0, start) + newText + result[file]!.slice(end);
         }
       }
       return result;

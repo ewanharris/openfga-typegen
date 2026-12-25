@@ -63,7 +63,7 @@ jobs:
       - name: esbuild bundle
         working-directory: packages/content-mapper/example-runtime
         run: |
-          node esbuild.build.mjs
+          node esbuild.build.ts
           node dist/esbuild.mjs | diff <(echo "$EXPECTED_OUTPUT") -
 
       - name: Vite bundle
