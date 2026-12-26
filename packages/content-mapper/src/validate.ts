@@ -1,5 +1,5 @@
 import { transformer, validator } from "@openfga/syntax-transformer";
-import type { AuthorizationModel } from "./ir.ts";
+import type { ModelJSON } from "./ir.ts";
 
 /**
  * validateDSL, with a workaround for a crash in @openfga/syntax-transformer
@@ -18,7 +18,7 @@ export function validate(content: string): void {
     if (!(err instanceof TypeError)) throw err;
     const model = withoutConditions(transformer.transformDSLToJSONObject(content));
     if (!model) throw err;
-    validator.validateJSON(model, {}, content);
+    validator.validateJSON({ id: "", type_definitions: [], ...model }, {}, content);
   }
 }
 
@@ -27,7 +27,7 @@ export function validate(content: string): void {
  * nothing uses stay defined, so they are still reported as unused.
  * @returns the changed model, or undefined if it uses no conditions
  */
-function withoutConditions(model: AuthorizationModel): AuthorizationModel | undefined {
+function withoutConditions(model: ModelJSON): ModelJSON | undefined {
   const used = new Set<string>();
   for (const type of model.type_definitions ?? []) {
     for (const relation of Object.values(type.metadata?.relations ?? {})) {

@@ -3,6 +3,14 @@
 // Input is the JSON AuthorizationModel produced by
 // @openfga/syntax-transformer (snake_case, the same shape as the API).
 
+import type {
+  AuthorizationModel,
+  Condition as ConditionJSON,
+  ConditionParamTypeRef,
+  RelationReference,
+  TypeDefinition,
+} from "@openfga/sdk";
+
 export interface UserTypeRef {
   type: string;
   relation: string;
@@ -31,33 +39,10 @@ export interface Model {
 }
 
 /**
- * The parts of the JSON AuthorizationModel that the mapper reads. The transformer
- * takes its own type from @openfga/sdk, which it doesn't install.
+ * What the transformer returns. Only stored models have an id, and
+ * type_definitions is left out if the model has no types yet.
  */
-export interface AuthorizationModel {
-  schema_version?: string;
-  type_definitions?: TypeDefinition[];
-  conditions?: Record<string, ConditionDefinition>;
-}
-export interface TypeDefinition {
-  type?: string;
-  relations?: Record<string, unknown>;
-  metadata?: { relations?: Record<string, { directly_related_user_types?: RelationReference[] }> };
-}
-export interface RelationReference {
-  type?: string;
-  relation?: string;
-  wildcard?: object;
-  condition?: string;
-}
-export interface ConditionDefinition {
-  name?: string;
-  parameters?: Record<string, ParamType>;
-}
-export interface ParamType {
-  type_name: string;
-  generic_types?: ParamType[];
-}
+export type ModelJSON = Omit<AuthorizationModel, "id" | "type_definitions"> & Partial<Pick<AuthorizationModel, "type_definitions">>;
 
 // Not localeCompare, so that the order doesn't depend on the machine's locale.
 const byteCompare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -66,16 +51,12 @@ const byteCompare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * From converts an AuthorizationModel (JSON form) into the generator IR.
  * Assumes the model already passed validation.
  */
-export function from(m: AuthorizationModel | null | undefined): Model {
-  if (m == null) {
-    throw new Error("generate: nil authorization model");
-  }
-
+export function from(m: ModelJSON): Model {
   const types = (m.type_definitions ?? []).map((td) => {
     try {
       return lowerType(td);
     } catch (err) {
-      throw new Error(`lowering type ${JSON.stringify(td.type ?? "")}: ${errorMessage(err)}`, { cause: err });
+      throw new Error(`lowering type ${JSON.stringify(td.type)}: ${errorMessage(err)}`, { cause: err });
     }
   });
   types.sort((a, b) => byteCompare(a.name, b.name));
@@ -97,13 +78,13 @@ export function from(m: AuthorizationModel | null | undefined): Model {
 export const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 function lowerType(td: TypeDefinition): Type {
-  const t: Type = { name: td.type ?? "", relations: [] };
+  const t: Type = { name: td.type, relations: [] };
   const relNames = Object.keys(td.relations ?? {}).sort(byteCompare);
   const metaRelations = td.metadata?.relations ?? {};
 
   for (const name of relNames) {
     const meta = metaRelations[name];
-    if (meta === undefined || meta === null) {
+    if (!meta) {
       throw new Error(
         `relation ${JSON.stringify(name)} has no type restrictions (schema 1.0 models are not supported)`,
       );
@@ -117,17 +98,17 @@ function lowerType(td: TypeDefinition): Type {
 }
 
 function lowerUserTypeRef(ref: RelationReference): UserTypeRef {
-  const out = { type: ref.type ?? "", relation: "", wildcard: false, condition: ref.condition ?? "" };
+  const out = { type: ref.type, relation: "", wildcard: false, condition: ref.condition ?? "" };
   // Proto oneof: relation_or_wildcard. In JSON, either `relation` or `wildcard: {}`.
   if (ref.relation) {
     out.relation = ref.relation;
-  } else if (ref.wildcard !== undefined && ref.wildcard !== null) {
+  } else if (ref.wildcard) {
     out.wildcard = true;
   }
   return out;
 }
 
-function lowerCondition(c: ConditionDefinition): Condition {
+function lowerCondition(c: ConditionJSON): Condition {
   const params = c.parameters ?? {};
   const parameters = Object.keys(params)
     .sort(byteCompare)
@@ -138,7 +119,7 @@ function lowerCondition(c: ConditionDefinition): Condition {
         throw new Error(`parameter ${JSON.stringify(name)}: ${errorMessage(err)}`, { cause: err });
       }
     });
-  return { name: c.name ?? "", parameters };
+  return { name: c.name, parameters };
 }
 
 const PARAM_TYPE_NAMES: Record<string, string> = {
@@ -155,17 +136,17 @@ const PARAM_TYPE_NAMES: Record<string, string> = {
   TYPE_NAME_MAP: "map",
 };
 
-function lowerParamType(p: ParamType): string {
+function lowerParamType(p: ConditionParamTypeRef): string {
   const base = PARAM_TYPE_NAMES[p.type_name];
   if (base === undefined) {
     throw new Error(`unknown condition parameter type: ${p.type_name}`);
   }
   const generics = p.generic_types ?? [];
-  switch (p.type_name) {
-    case "TYPE_NAME_LIST":
+  switch (base) {
+    case "list":
       if (generics.length !== 1) throw new Error(`list expects 1 generic type, got ${generics.length}`);
       return `list<${lowerParamType(generics[0]!)}>`;
-    case "TYPE_NAME_MAP":
+    case "map":
       // CEL maps are always string-keyed in practice.
       if (generics.length !== 1) throw new Error(`map expects 1 generic type, got ${generics.length}`);
       return `map<string,${lowerParamType(generics[0]!)}>`;

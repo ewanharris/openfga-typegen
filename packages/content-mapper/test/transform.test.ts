@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { transform, DiagnosticCode } from "../src/index.ts";
+import { transform, transformToJS, DiagnosticCode } from "../src/index.ts";
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 const model = readFileSync(new URL("../example/model.fga", import.meta.url), "utf8");
@@ -23,6 +23,14 @@ test("$expression is a condition that the model doesn't declare", () => {
 `),
   );
   assert.ok(text.includes('condition: Extract<FgaCondition, { name: "$expression" }>'));
+});
+
+test("a model without types yet is valid", () => {
+  const src = "model\n  schema 1.1\n";
+  const { text, diagnostics } = transform(src, { constants: true });
+  assert.equal(diagnostics, undefined);
+  assert.match(text, /export type FgaType = never;/);
+  assert.equal(transformToJS(src), "export const rel = {};\n");
 });
 
 test("syntax error -> diagnostic at the offending token", () => {
