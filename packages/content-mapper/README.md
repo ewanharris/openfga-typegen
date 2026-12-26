@@ -114,6 +114,10 @@ While a model has errors, everything it exports is `any`, so you only see the er
 - Models have to be in a single file. Modular models (`fga.mod`) aren't supported.
 - `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards.
 - Conditions, and types without relations, can't be renamed from the editor.
+- Renaming a relation doesn't warn you if the new name changes who has access. For example, with `viewer from parent`,
+  if you rename a relation of a parent type to `viewer`, it starts to give access too.
+- Rename misses `FgaRelations["document"]["viewer"]` in a file that doesn't use `viewer` in any other way. `tsc` then
+  reports an error there.
 - Names that every JavaScript object has, such as `constructor`, can't be used for relations, or for types that have relations.
 - Plain strings such as `relation: "viewer"` are type-checked, but don't link to the `.fga` file. Use the constants
   for that.
