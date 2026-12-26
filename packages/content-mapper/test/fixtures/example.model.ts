@@ -39,4 +39,7 @@ export interface FgaModel {
   relationTuple: FgaRelationTuple;
   writeTuple: FgaWriteTuple;
   condition: FgaCondition;
+  wildcards: {
+    "document#viewer": "user:*";
+  };
 }

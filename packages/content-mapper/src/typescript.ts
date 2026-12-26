@@ -105,6 +105,7 @@ export function generate(m: Model, opts: GenerateOptions = {}): { text: string; 
   buf.add("  relationTuple: FgaRelationTuple;\n");
   buf.add("  writeTuple: FgaWriteTuple;\n");
   buf.add("  condition: FgaCondition;\n");
+  buf.add("  wildcards: {\n").add(wildcardProperties(m.types).join("")).add("  };\n");
   buf.add("}\n");
 
   return { text: buf.text, anchors: buf.anchors };
@@ -157,6 +158,20 @@ function writeTupleMembers(types: Type[]): Piece[] {
     }
   }
   return members;
+}
+
+/**
+ * The wildcards that each relation allows, such as `"doc#viewer with cond": "user:*"`.
+ * FgaWriteTuple can't show them, because `user:${string}` absorbs "user:*".
+ */
+function wildcardProperties(types: Type[]): string[] {
+  return types.flatMap((t) =>
+    t.relations.flatMap((rel) =>
+      [...usersByCondition(rel.allowedUsers.filter((ref) => ref.wildcard))].map(
+        ([cond, users]) => `    ${quote(`${t.name}#${rel.name}${cond && ` with ${cond}`}`)}: ${[...users].join(" | ")};\n`,
+      ),
+    ),
+  );
 }
 
 /** Group rendered user refs by condition ("" for none), first-seen order, de-duplicated per group. */

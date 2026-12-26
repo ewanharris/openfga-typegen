@@ -53,10 +53,37 @@ VS Code runs them in trusted workspaces, once you allow it.
 | `relationTuple` | An object with any of its relations, including computed ones |
 | `typeRelation` | A type with any of its relations |
 | `condition` | Condition names, with their parameters |
+| `wildcards` | Which relations allow wildcards such as `"user:*"`. The [typed client](#typed-client) uses this |
 | `schemaVersion` | The version of this set of types, currently `"1"` |
 
-Each is also exported by itself: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRelationTuple`, `FgaTypeRelation` and
-`FgaCondition`.
+The first six are also exported by themselves: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRelationTuple`,
+`FgaTypeRelation` and `FgaCondition`.
+
+## Typed client
+
+`TypedClient` gives the `OpenFgaClient` of [`@openfga/sdk`](https://www.npmjs.com/package/@openfga/sdk) the types of
+your model. You need version 0.9.2 or later of the SDK.
+
+```ts
+import { OpenFgaClient } from "@openfga/sdk";
+import type { TypedClient } from "@awam/openfga-content-mapper/client";
+import type { FgaModel } from "./model.fga";
+
+const fga = new OpenFgaClient({ apiUrl, storeId }) as TypedClient<FgaModel>;
+
+await fga.writeTuples([{ object: "document:readme", relation: "viewer", user: "user:anne" }]);
+await fga.check({ object: "folder:plans", relation: "editor", user: "user:anne" }); // an error if folders have no editor
+
+const { objects } = await fga.listObjects({ type: "document", relation: "viewer", user: "user:anne" });
+// objects is `document:${string}`[]
+```
+
+These are only types, so nothing changes at runtime. Methods that don't depend on the model, such as `listStores`, stay
+the same. `read` and `readChanges` still return plain strings, because a store can have tuples from an older model.
+
+`write` and `writeTuples` also reject wildcards such as `"user:*"` if the relation doesn't allow them, as long as
+TypeScript can see the wildcard in the type. It can't in `` isPublic ? "user:*" : `user:${id}` ``, which has the type
+`` `user:${string}` ``.
 
 ## Relation constants
 
@@ -112,7 +139,8 @@ While a model has errors, everything it exports is `any`, so you only see the er
 ## Limits
 
 - Models have to be in a single file. Modular models (`fga.mod`) aren't supported.
-- `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards.
+- `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards. Only the `write` and
+  `writeTuples` methods of the [typed client](#typed-client) check this.
 - Conditions, and types without relations, can't be renamed from the editor.
 - Renaming a relation doesn't warn you if the new name changes who has access. For example, with `viewer from parent`,
   if you rename a relation of a parent type to `viewer`, it starts to give access too.
