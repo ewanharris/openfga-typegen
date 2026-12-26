@@ -1,0 +1,38 @@
+name: Publish
+
+on:
+  push:
+    tags: ["content-mapper-v*"]
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  content-mapper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/content-mapper
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # Trusted publishing needs Node 22.14+ and npm 11.5.1+. Node 24.24.0 comes with npm 11.21.3.
+          node-version: ">=24.24.0 <25"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check that the tag matches the package version
+        run: test "$GITHUB_REF_NAME" = "content-mapper-v$(node -p 'require("./package.json").version')"
+
+      - run: npm ci
+      - run: npm test
+      - run: npm publish
