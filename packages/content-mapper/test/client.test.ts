@@ -99,6 +99,7 @@ await fga.read({ object: isPublic ? "document:1" : "folder:1", relation: "owner"
 await fga.read({ relation: "nope" });
 await fga.listObjects({ type: isPublic ? "document" : "folder", relation: "owner", user: "user:1" });
 await fga.listRelations({ object: isPublic ? "document:1" : "folder:1", relations: ["owner"], user: "user:1" });
+await fga.listRelations({ object: "document:1", user: "user:1" });
 `;
 
 test("TypedClient accepts valid calls and narrows results", (t) => {

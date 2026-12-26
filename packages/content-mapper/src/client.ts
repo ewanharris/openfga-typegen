@@ -73,7 +73,7 @@ interface TypedMethods<M extends ModelTypes> {
   ): AsyncGenerator<{ object: `${T}:${string}` }>;
   /** Of the given relations, list the ones that a user has with an object. */
   listRelations<const O extends M["relationTuple"]["object"], const R extends RelationOf<M, O>>(
-    body: { user: M["user"]; object: O; relations?: R[] } & Context<M>,
+    body: { user: M["user"]; object: O; relations: R[] } & Context<M>,
     options?: Options<"listRelations">,
   ): ResultWith<"listRelations", { relations: R[] }>;
   /** List the users that have a relation with an object. */
