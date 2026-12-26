@@ -25,6 +25,19 @@ export const bad: FgaModel["writeTuple"] = { object: "group:1", relation: "viewe
   assert.match(errors[0]!, /^usage\.ts:3:\d+ TS2322 /);
 });
 
+test("a user can be a wildcard or another allowed user", (t) => {
+  const usage = `import type { FgaWriteTuple } from "./model.fga";
+declare const isPublic: boolean;
+export const tuple: FgaWriteTuple = { object: "document:1", relation: "viewer", user: isPublic ? "user:*" : "group:1#member" };
+`;
+  const fga = `${model.replace("viewer: [user]", "viewer: [user:*, user with ok, group#member]")}
+condition ok(x: int) {
+  x < 100
+}
+`;
+  assert.deepEqual(openProject(t, { "model.fga": fga, "usage.ts": usage }).errors(), []);
+});
+
 test("reports errors in the model at their place in the .fga file", (t) => {
   const project = openProject(t, {
     "model.fga": model.replace("viewer: [user]", "viewer: [usr]"),

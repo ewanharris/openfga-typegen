@@ -15,6 +15,7 @@
   "main": "./dist/index.js",
   "exports": {
     ".": "./dist/index.js",
+    "./client": "./dist/client.js",
     "./esbuild": "./dist/esbuild.js",
     "./vite": "./dist/vite.js",
     "./register": "./dist/node-register.js",
@@ -48,6 +49,14 @@
   },
   "dependencies": {
     "@openfga/syntax-transformer": "0.2.3"
+  },
+  "peerDependencies": {
+    "@openfga/sdk": "*"
+  },
+  "peerDependenciesMeta": {
+    "@openfga/sdk": {
+      "optional": true
+    }
   },
   "license": "Apache-2.0",
   "publishConfig": {

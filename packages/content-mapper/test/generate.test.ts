@@ -79,6 +79,9 @@ test("generate: whole model", () => {
     "  relationTuple: FgaRelationTuple;\n" +
     "  writeTuple: FgaWriteTuple;\n" +
     "  condition: FgaCondition;\n" +
+    "  wildcards: {\n" +
+    '    "document#viewer": "user:*";\n' +
+    "  };\n" +
     "}\n";
 
   assert.equal(text, expected);

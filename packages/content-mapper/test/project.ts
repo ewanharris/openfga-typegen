@@ -17,19 +17,24 @@ const { name }: { name: string } = JSON.parse(readFileSync(path.join(packageDir,
  * @param t closes the project when the test ends
  * @param files name to content
  * @param options the mapper's options in tsconfig.json
+ * @param compilerOptions added to the default ones
  */
-export function openProject(t: TestContext, files: Record<string, string>, options: object = {}) {
+export function openProject(t: TestContext, files: Record<string, string>, options: object = {}, compilerOptions: object = {}) {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "fga-project-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const link = path.join(dir, "node_modules", name);
   mkdirSync(path.dirname(link), { recursive: true });
   symlinkSync(packageDir, link, "junction");
+  const sdk = "node_modules/@openfga/sdk";
+  mkdirSync(path.dirname(path.join(dir, sdk)));
+  symlinkSync(path.join(packageDir, sdk), path.join(dir, sdk), "junction");
   const tsconfig = {
-    compilerOptions: { module: "nodenext", target: "es2022", strict: true, noEmit: true, types: [] },
+    compilerOptions: { module: "nodenext", target: "es2022", strict: true, noEmit: true, skipLibCheck: true, types: [], ...compilerOptions },
     contentMappers: [{ package: name, options }],
     include: ["*.ts"],
   };
-  for (const [file, text] of Object.entries({ "tsconfig.json": JSON.stringify(tsconfig), ...files })) {
+  const packageJson = JSON.stringify({ type: "module" });
+  for (const [file, text] of Object.entries({ "package.json": packageJson, "tsconfig.json": JSON.stringify(tsconfig), ...files })) {
     writeFileSync(path.join(dir, file), text);
   }
 
