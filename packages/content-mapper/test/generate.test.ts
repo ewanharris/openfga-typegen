@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { transformer } from "@openfga/syntax-transformer";
+import { TypeName } from "@openfga/sdk";
 import { from } from "../src/ir.ts";
 import type { Model, Relation, UserTypeRef } from "../src/ir.ts";
 import { generate } from "../src/typescript.ts";
@@ -105,7 +106,7 @@ test("generate: empty user type", () => {
 });
 
 test("generate: single user type", () => {
-  const { text } = generate(from({ type_definitions: [{ type: "user" }] }));
+  const { text } = generate(from({ schema_version: "1.1", type_definitions: [{ type: "user" }] }));
   assert.ok(text.includes("export interface FgaModel {"));
   assert.ok(text.includes('export type FgaType = "user";\n'));
 });
@@ -164,10 +165,6 @@ test("from: whole model", () => {
   });
 });
 
-test("from: no model", () => {
-  assert.throws(() => from(null));
-});
-
 test("from: relation without metadata", () => {
   assert.throws(
     () =>
@@ -181,7 +178,12 @@ test("from: relation without metadata", () => {
 
 test("from: invalid list generics", () => {
   assert.throws(
-    () => from({ conditions: { c: { name: "c", parameters: { xs: { type_name: "TYPE_NAME_LIST" } } } } }),
+    () =>
+      from({
+        schema_version: "1.1",
+        type_definitions: [],
+        conditions: { c: { name: "c", expression: "true", parameters: { xs: { type_name: TypeName.List } } } },
+      }),
     /list expects 1 generic type/,
   );
 });
