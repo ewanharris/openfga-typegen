@@ -18,7 +18,7 @@ Errors in the model are reported in the `.fga` file.
 
 ## Setup
 
-You need TypeScript 7.1 or later.
+You need TypeScript 7.1 or later, and Node 20.19 or later.
 
 ```sh
 npm install --save-dev @awam/openfga-content-mapper

@@ -3,6 +3,15 @@
   "version": "0.0.0",
   "private": true,
   "description": "TypeScript content mapper that gives you types for OpenFGA .fga models",
+  "homepage": "https://github.com/ewanharris/openfga-typegen/tree/main/packages/content-mapper#readme",
+  "bugs": {
+    "url": "https://github.com/ewanharris/openfga-typegen/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ewanharris/openfga-typegen.git",
+    "directory": "packages/content-mapper"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "exports": {
@@ -11,6 +20,12 @@
     "./vite": "./dist/vite.js",
     "./register": "./dist/node-register.js",
     "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -36,6 +51,9 @@
     "@openfga/syntax-transformer": "0.2.3"
   },
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "devDependencies": {
     "@openfga/sdk": "^0.9.8",
     "@types/node": "^22.20.8",
