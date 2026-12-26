@@ -39,6 +39,37 @@ test("still reports a relation without an entry point", () => {
   for (const [message] of got) assert.match(message, /`viewer` is an impossible relation/);
 });
 
+test("tells a loop from other relations without an entry point", () => {
+  const got = problems(`model
+  schema 1.1
+type user
+type folder
+  relations
+    define parent: [folder]
+    define a: b
+    define b: [user] and a
+    define c: [user] but not (a or c from parent)
+    define d: d from parent
+    define e: [folder#e] or d
+`);
+  assert.deepEqual(got, [
+    ["`a` is an impossible relation for `folder` (potential loop).", "a"],
+    ["`b` is an impossible relation for `folder` (potential loop).", "b"],
+    ["`c` is an impossible relation for `folder` (potential loop).", "c"],
+    ["`d` is an impossible relation for `folder` (no entrypoint).", "d"],
+    ["`e` is an impossible relation for `folder` (no entrypoint).", "e"],
+  ]);
+});
+
+test("validates relations that share many references in reasonable time", () => {
+  // Following every path would take 1.6 times as long for each relation added.
+  const names = Array.from({ length: 200 }, (_, i) => `r${i}`);
+  const relations = names.map((r, i) => `    define ${r}: ${i < 2 ? "[user]" : `r${i - 1} and r${i - 2}`}\n`);
+  const start = performance.now();
+  assert.deepEqual(problems(`model\n  schema 1.1\ntype user\ntype doc\n  relations\n${relations.join("")}`), []);
+  assert.ok(performance.now() - start < 5_000);
+});
+
 test("still reports an unused condition, and only that one", () => {
   const got = problems(model({ conditions: ["ok", "spare"] }));
   assert.equal(got.length, 1);
