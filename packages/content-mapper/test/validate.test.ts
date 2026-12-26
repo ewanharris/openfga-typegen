@@ -46,6 +46,43 @@ test("still reports an unused condition, and only that one", () => {
   assert.equal(got[0]![1], "spare");
 });
 
+test("a type named after a built-in property is an error, and doesn't affect other models", () => {
+  const named = (type: string, relation = "viewer") =>
+    `model\n  schema 1.1\ntype user\ntype ${type}\n  relations\n    define ${relation}: [user]\n`;
+  const expected = (name: string) => [
+    [`a type with relations can't be named \`${name}\`, because JavaScript objects already use that name.`, name],
+  ];
+  const proto = named("__proto__");
+  // a form feed is whitespace in the grammar too, and the last model also has a syntax error
+  for (const content of [proto, proto.replace("type _", "type\f_"), proto.replace("type _", "extend type _"), `${proto}type\n`]) {
+    assert.deepEqual(problems(content), expected("__proto__"));
+    assert.equal("viewer" in {}, false);
+  }
+  const { keys } = Object;
+  assert.deepEqual(problems(named("constructor", "keys")), expected("constructor"));
+  assert.equal(Object.keys, keys);
+  // without relations, there is nothing to write
+  assert.deepEqual(problems(`${named("doc").replace("[user]", "[user, constructor]")}type constructor\n`), []);
+  assert.equal("viewer" in Object, false);
+  assert.deepEqual(problems(model()), []);
+});
+
+test("built-in property names are fine as part of a name and in a string", () => {
+  const content = `model
+  schema 1.1
+type user
+type __proto__x
+  relations
+    define viewer: [user with ok]
+condition ok(x: string) {
+  x != """
+type __proto__
+"""
+}
+`;
+  assert.deepEqual(problems(content), []);
+});
+
 test("still reports an undefined condition", () => {
   const got = problems(model({ conditions: [] }));
   assert.ok(got.length > 0);

@@ -51,6 +51,28 @@ function stripComments(line: string): string {
   return line.split(" #")[0]!.trimEnd();
 }
 
+function createLexer(content: string) {
+  const lexer = new Lexer(new antlr.CharStream(content.split("\n").map(stripComments).join("\n")));
+  lexer.removeErrorListeners();
+  return lexer;
+}
+
+/**
+ * The name token of the first type that is called one of `names` and has
+ * relations. This only reads tokens, so it also works if the model has errors.
+ */
+export function findTypeWithRelations(content: string, names: string[]): Antlr.Token | undefined {
+  const tokens = createLexer(content)
+    .getAllTokens()
+    .filter((token) => token.type !== Parser.WHITESPACE && token.type !== Parser.NEWLINE);
+  return tokens.find(
+    (token, i) =>
+      names.includes(token.text) &&
+      tokens[i - 1]?.type === Parser.TYPE &&
+      tokens[i + 1]?.type === Parser.RELATIONS,
+  );
+}
+
 /**
  * Locate definitions and in-model references. Expects a model that already
  * parsed without errors. `extend type` (modular models) is not handled.
@@ -64,9 +86,7 @@ export function locateDefinitions(content: string): Definitions {
     offset += line.length + 1;
   }
 
-  const lexer = new Lexer(new antlr.CharStream(lines.map(stripComments).join("\n")));
-  const parser = new Parser(new antlr.CommonTokenStream(lexer));
-  lexer.removeErrorListeners();
+  const parser = new Parser(new antlr.CommonTokenStream(createLexer(content)));
   parser.removeErrorListeners();
 
   // Every name in the grammar is a single token. ANTLR lines are one-based.
