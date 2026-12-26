@@ -1,5 +1,6 @@
-import { transformer, validator } from "@openfga/syntax-transformer";
+import { errors, transformer, validator } from "@openfga/syntax-transformer";
 import type { ModelJSON } from "./ir.ts";
+import { findTypeWithRelations } from "./locate.ts";
 
 /**
  * validateDSL, with a workaround for a crash in @openfga/syntax-transformer
@@ -12,6 +13,7 @@ import type { ModelJSON } from "./ir.ts";
  * @throws DSLSyntaxError or ModelValidationError
  */
 export function validate(content: string): void {
+  rejectBuiltInTypeNames(content);
   try {
     validator.validateDSL(content);
   } catch (err) {
@@ -20,6 +22,30 @@ export function validate(content: string): void {
     if (!model) throw err;
     validator.validateJSON({ id: "", type_definitions: [], ...model }, {}, content);
   }
+}
+
+const BUILT_IN_NAMES = Object.getOwnPropertyNames(Object.prototype);
+
+/**
+ * The transformer keeps types in plain objects, so a type named after something
+ * that every object has, such as `constructor`, gets the built-in value instead.
+ * It then writes the type's relations to that value, for example to Object or
+ * Object.prototype, which can break every model that this process reads later.
+ * So stop before it sees the name.
+ */
+function rejectBuiltInTypeNames(content: string): void {
+  const names = BUILT_IN_NAMES.filter((name) => content.includes(name));
+  if (names.length === 0) return;
+  const token = findTypeWithRelations(content, names);
+  if (!token) return;
+  const line = token.line - 1; // ANTLR lines are one-based
+  throw new errors.ModelValidationError([
+    new errors.ModelValidationSingleError({
+      line: { start: line, end: line },
+      column: { start: token.column, end: token.column + token.text.length },
+      msg: `a type with relations can't be named \`${token.text}\`, because JavaScript objects already use that name.`,
+    }),
+  ]);
 }
 
 /**
