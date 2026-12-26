@@ -31,6 +31,36 @@ export type FgaWriteTuple =
   | { object: `folder:${string}`; relation: "viewer"; user: `user:${string}` | `group:${string}#member`; condition?: never }
   | { object: `group:${string}`; relation: "member"; user: `user:${string}` | `group:${string}#member`; condition?: never };
 
+/**
+ * The parameter type for a function that takes a write tuple, or an array of
+ * them. Rejects "user:*" if the relation doesn't allow it:
+ * `function write<const T extends FgaWriteTuple>(tuple: FgaCheckedTuple<T>)`
+ */
+export type FgaCheckedTuple<T> = FgaChecked<T, T>;
+type FgaChecked<T, Whole> =
+  [T] extends [never] ? T // also lets TypeScript infer T from the argument
+  : T extends readonly unknown[] ? { [K in keyof T]: FgaCheckedTuple<T[K]> }
+  : [FgaDisallowedWildcard<Whole>] extends [never] ? FgaWriteTuple
+  : FgaWriteTuple & { "This relation doesn't allow wildcards": never };
+// Goes through every combination, because any of these can be a union.
+type FgaDisallowedWildcard<T> =
+  T extends { object: `${infer Type}:${string}`; relation: infer Relation extends string; user: infer User } ?
+    FgaWildcardExcept<`${Type}#${Relation}${FgaConditionSuffix<FgaConditionOf<T>>}`, User>
+  : never;
+type FgaConditionOf<T> =
+  T extends { condition: infer Condition } ? Condition
+  : T extends { condition?: infer Condition } ? Condition | undefined
+  : undefined;
+type FgaConditionSuffix<Condition> =
+  Condition extends { name: infer Name extends string } ?
+    string extends Name ? "" : ` with ${Name}` // without strictNullChecks, undefined gets here too
+  : "";
+type FgaWildcardExcept<Key, User> =
+  Key extends unknown ? Exclude<Extract<User, `${string}:*`>, Key extends keyof FgaWildcards ? FgaWildcards[Key] : never> : never;
+interface FgaWildcards {
+  "document#viewer": "user:*";
+}
+
 export interface FgaModel {
   schemaVersion: "1";
   type: FgaType;

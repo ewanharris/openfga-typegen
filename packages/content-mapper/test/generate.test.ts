@@ -71,6 +71,36 @@ test("generate: whole model", () => {
     'user: `user:${string}` | "user:*" | `group:${string}#member`; condition?: never }\n' +
     '  | { object: `document:${string}`; relation: "viewer"; user: `user:${string}`; ' +
     'condition: Extract<FgaCondition, { name: "non_expired" }> };\n\n' +
+    '/**\n' +
+    ' * The parameter type for a function that takes a write tuple, or an array of\n' +
+    ' * them. Rejects "user:*" if the relation doesn\'t allow it:\n' +
+    ' * `function write<const T extends FgaWriteTuple>(tuple: FgaCheckedTuple<T>)`\n' +
+    ' */\n' +
+    'export type FgaCheckedTuple<T> = FgaChecked<T, T>;\n' +
+    'type FgaChecked<T, Whole> =\n' +
+    '  [T] extends [never] ? T // also lets TypeScript infer T from the argument\n' +
+    '  : T extends readonly unknown[] ? { [K in keyof T]: FgaCheckedTuple<T[K]> }\n' +
+    '  : [FgaDisallowedWildcard<Whole>] extends [never] ? FgaWriteTuple\n' +
+    '  : FgaWriteTuple & { "This relation doesn\'t allow wildcards": never };\n' +
+    '// Goes through every combination, because any of these can be a union.\n' +
+    'type FgaDisallowedWildcard<T> =\n' +
+    '  T extends { object: `${infer Type}:${string}`; relation: infer Relation extends string; user: infer User } ?\n' +
+    '    FgaWildcardExcept<`${Type}#${Relation}${FgaConditionSuffix<FgaConditionOf<T>>}`, User>\n' +
+    '  : never;\n' +
+    'type FgaConditionOf<T> =\n' +
+    '  T extends { condition: infer Condition } ? Condition\n' +
+    '  : T extends { condition?: infer Condition } ? Condition | undefined\n' +
+    '  : undefined;\n' +
+    'type FgaConditionSuffix<Condition> =\n' +
+    '  Condition extends { name: infer Name extends string } ?\n' +
+    '    string extends Name ? "" : ` with ${Name}` // without strictNullChecks, undefined gets here too\n' +
+    '  : "";\n' +
+    'type FgaWildcardExcept<Key, User> =\n' +
+    '  Key extends unknown ? Exclude<Extract<User, `${string}:*`>, Key extends keyof FgaWildcards ? FgaWildcards[Key] : never> : never;\n' +
+    'interface FgaWildcards {\n' +
+    '  "document#viewer": "user:*";\n' +
+    '}\n' +
+    '\n' +
     "export interface MyModel {\n" +
     '  schemaVersion: "1";\n' +
     "  type: FgaType;\n" +

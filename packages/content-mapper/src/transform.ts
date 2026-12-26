@@ -77,6 +77,7 @@ export type FgaCondition = any;
 export type FgaTypeRelation = any;
 export type FgaRelationTuple = any;
 export type FgaWriteTuple = any;
+export type FgaCheckedTuple<T> = T & any;
 export type FgaModel = any;
 `;
 const FALLBACK_CONSTANTS = `export type FgaRelations = any;

@@ -58,6 +58,26 @@ VS Code runs them in trusted workspaces, once you allow it.
 Each is also exported by itself: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRelationTuple`, `FgaTypeRelation` and
 `FgaCondition`.
 
+## Wildcards
+
+`FgaWriteTuple` accepts `"user:*"` wherever it accepts `"user:anne"`, even if the relation doesn't allow wildcards. To
+reject it, take tuples through a function that uses `FgaCheckedTuple`:
+
+```ts
+import type { FgaCheckedTuple, FgaWriteTuple } from "./model.fga";
+
+function write<const T extends FgaWriteTuple>(tuple: FgaCheckedTuple<T>) {
+  // pass the tuple to your OpenFGA client
+}
+
+write({ object: "document:readme", relation: "owner", user: "user:*" }); // an error if owners can't be wildcards
+```
+
+For an array of tuples, use `const T extends readonly FgaWriteTuple[]`.
+
+This only finds a wildcard that TypeScript can see in the type. It misses `` isPublic ? "user:*" : `user:${id}` ``, which
+has the type `` `user:${string}` ``, and arrays that spread other arrays or choose between two.
+
 ## Relation constants
 
 Turn on `constants` to get an object with every relation name:
@@ -112,7 +132,6 @@ While a model has errors, everything it exports is `any`, so you only see the er
 ## Limits
 
 - Models have to be in a single file. Modular models (`fga.mod`) aren't supported.
-- `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards.
 - Conditions, and types without relations, can't be renamed from the editor.
 - Renaming a relation doesn't warn you if the new name changes who has access. For example, with `viewer from parent`,
   if you rename a relation of a parent type to `viewer`, it starts to give access too.

@@ -25,6 +25,77 @@ export const bad: FgaModel["writeTuple"] = { object: "group:1", relation: "viewe
   assert.match(errors[0]!, /^usage\.ts:3:\d+ TS2322 /);
 });
 
+const checkedUsage = `import type { FgaCheckedTuple, FgaWriteTuple } from "./model.fga";
+declare function send(tuple: FgaWriteTuple): void;
+function write<const T extends FgaWriteTuple>(tuple: FgaCheckedTuple<T>) { send(tuple); }
+function writeAll<const T extends readonly FgaWriteTuple[]>(tuples: FgaCheckedTuple<T>) { for (const t of tuples) send(t); }
+declare const id: string, isPublic: boolean, tuple: FgaWriteTuple;
+`;
+const checkedModel = `${model
+  .replace("viewer: [user]", "viewer: [user, user:*, user with ok]")
+  .replace("    define owner", "    define editor: [user, user:* with ok]\n    define owner")}
+condition ok(x: int) {
+  x < 100
+}
+`;
+
+test("FgaCheckedTuple rejects wildcards that the relation doesn't allow", (t) => {
+  const lines = (statements: string) => {
+    const project = openProject(t, { "model.fga": checkedModel, "usage.ts": checkedUsage + statements });
+    return project.errors().map((e) => e.replace(/^usage\.ts:(\d+):\d+ /, (_, line) => `${line - checkedUsage.split("\n").length + 1} `));
+  };
+  assert.deepEqual(
+    lines(`write(tuple);
+writeAll([tuple]);
+write({ object: "document:1", relation: "viewer", user: "user:*" });
+write({ object: "document:1", relation: "owner", user: \`user:\${id}\` });
+write({ object: \`document:\${id}\`, relation: "editor", user: "user:*", condition: { name: "ok" } });
+writeAll([{ object: "document:1", relation: "viewer", user: "user:*" }, { object: "document:1", relation: "owner", user: "group:1#member" }]);
+write({ object: "document:1", relation: "viewer", user: isPublic ? "user:*" : \`user:\${id}\` });
+`),
+    [],
+  );
+
+  const wildcards = lines(`write({ object: "document:1", relation: "owner", user: "user:*" });
+write({ object: "document:1", relation: "owner", user: isPublic ? "user:*" : "user:anne" });
+write({ object: "document:1", relation: "viewer", user: "user:*", condition: { name: "ok" } });
+write({ object: "document:1", relation: "editor", user: "user:*" });
+writeAll([{ object: "document:1", relation: "viewer", user: "user:*" }, { object: "document:1", relation: "owner", user: "user:*" }]);
+write({ object: "document:1", relation: "editor", user: "user:*", condition: isPublic ? { name: "ok" } : undefined });
+write(isPublic ? { object: "document:1", relation: "owner", user: "user:1" } : { object: "document:1", relation: "owner", user: "user:*" });
+`);
+  assert.deepEqual([...new Set(wildcards.map((e) => e[0]))], ["1", "2", "3", "4", "5", "6", "7"]);
+  for (const error of wildcards) assert.match(error, /This relation doesn't allow wildcards/);
+
+  assert.equal(lines(`write({ object: "document:1", relation: isPublic ? "viewer" : "owner", user: "user:*" });\n`).length, 1);
+});
+
+test("FgaCheckedTuple accepts an allowed wildcard without strictNullChecks", (t) => {
+  const usage = `${checkedUsage}write({ object: "document:1", relation: "viewer", user: "user:*" });\n`;
+  assert.deepEqual(openProject(t, { "model.fga": checkedModel, "usage.ts": usage }, {}, { strict: false }).errors(), []);
+});
+
+test("FgaCheckedTuple reports the same mistakes as FgaWriteTuple", (t) => {
+  const errors = openProject(t, {
+    "model.fga": checkedModel,
+    "usage.ts": `${checkedUsage}write({ object: "document:1", relation: "nope", user: "user:anne" });
+write({ object: "document:1", relation: "viewer", user: "user:anne", conditon: { name: "ok" } });
+write({ object: "document:1", relation: "viewer", user: "user:anne", condition: { name: "ok", context: { y: 1 } } });
+`,
+  }).errors();
+  assert.equal(errors.length, 3);
+  assert.match(errors[0]!, /"nope"/);
+  assert.match(errors[1]!, /'conditon' does not exist/);
+  assert.match(errors[2]!, /'y' does not exist/);
+});
+
+test("FgaCheckedTuple adds no errors while the model has one", (t) => {
+  const project = openProject(t, { "model.fga": checkedModel.replace("[user, group#member]", "[usr]"), "usage.ts": checkedUsage });
+  const errors = project.errors();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!, /^model\.fga:.*`usr` is not a valid type/);
+});
+
 test("reports errors in the model at their place in the .fga file", (t) => {
   const project = openProject(t, {
     "model.fga": model.replace("viewer: [user]", "viewer: [usr]"),

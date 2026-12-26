@@ -68,6 +68,36 @@ const multilineUnion = (members: Piece[]) =>
 
 const objectID = (typeName: string) => `\`${typeName}:\${string}\``;
 
+// `user:${string}` also matches "user:*", and a type can't exclude one string.
+// Only a generic type, which sees the exact string, can reject it.
+const CHECKED_TUPLE = `/**
+ * The parameter type for a function that takes a write tuple, or an array of
+ * them. Rejects "user:*" if the relation doesn't allow it:
+ * \`function write<const T extends FgaWriteTuple>(tuple: FgaCheckedTuple<T>)\`
+ */
+export type FgaCheckedTuple<T> = FgaChecked<T, T>;
+type FgaChecked<T, Whole> =
+  [T] extends [never] ? T // also lets TypeScript infer T from the argument
+  : T extends readonly unknown[] ? { [K in keyof T]: FgaCheckedTuple<T[K]> }
+  : [FgaDisallowedWildcard<Whole>] extends [never] ? FgaWriteTuple
+  : FgaWriteTuple & { "This relation doesn't allow wildcards": never };
+// Goes through every combination, because any of these can be a union.
+type FgaDisallowedWildcard<T> =
+  T extends { object: \`\${infer Type}:\${string}\`; relation: infer Relation extends string; user: infer User } ?
+    FgaWildcardExcept<\`\${Type}#\${Relation}\${FgaConditionSuffix<FgaConditionOf<T>>}\`, User>
+  : never;
+type FgaConditionOf<T> =
+  T extends { condition: infer Condition } ? Condition
+  : T extends { condition?: infer Condition } ? Condition | undefined
+  : undefined;
+type FgaConditionSuffix<Condition> =
+  Condition extends { name: infer Name extends string } ?
+    string extends Name ? "" : \` with \${Name}\` // without strictNullChecks, undefined gets here too
+  : "";
+type FgaWildcardExcept<Key, User> =
+  Key extends unknown ? Exclude<Extract<User, \`\${string}:*\`>, Key extends keyof FgaWildcards ? FgaWildcards[Key] : never> : never;
+`;
+
 /** Generate produces the TypeScript binding for the given IR. */
 export function generate(m: Model, opts: GenerateOptions = {}): { text: string; anchors: Anchor[] } {
   const name = opts.name || "FgaModel";
@@ -94,6 +124,9 @@ export function generate(m: Model, opts: GenerateOptions = {}): { text: string; 
 
   buf.add("// Only directly assignable relations: write, delete and contextual tuples.\n");
   buf.add("export type FgaWriteTuple =").add(multilineUnion(writeTuples)).add(";\n\n");
+
+  buf.add(CHECKED_TUPLE);
+  buf.add("interface FgaWildcards {\n").add(wildcardProperties(m.types).join("")).add("}\n\n");
 
   buf.add("export interface ");
   buf.anchors.push({ kind: "model", section: "interface", start: buf.text.length, length: name.length });
@@ -157,6 +190,17 @@ function writeTupleMembers(types: Type[]): Piece[] {
     }
   }
   return members;
+}
+
+/** The wildcards that each relation allows, such as `"doc#viewer with cond": "user:*"`. */
+function wildcardProperties(types: Type[]): string[] {
+  return types.flatMap((t) =>
+    t.relations.flatMap((rel) =>
+      [...usersByCondition(rel.allowedUsers.filter((ref) => ref.wildcard))].map(
+        ([cond, users]) => `  ${quote(`${t.name}#${rel.name}${cond && ` with ${cond}`}`)}: ${[...users].join(" | ")};\n`,
+      ),
+    ),
+  );
 }
 
 /** Group rendered user refs by condition ("" for none), first-seen order, de-duplicated per group. */
