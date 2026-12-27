@@ -5,6 +5,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # weekly, to try new TypeScript versions
 
 permissions:
   contents: read
@@ -15,14 +17,22 @@ concurrency:
 
 jobs:
   content-mapper:
-    name: content-mapper (Node ${{ matrix.node }})
+    # The names without a suffix are required checks in the repository's ruleset.
+    name: content-mapper (Node ${{ matrix.node }}${{ matrix.suffix }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # A broken TypeScript nightly shouldn't block a pull request. It does fail the weekly run.
+    continue-on-error: ${{ matrix.typescript == 'next' && github.event_name != 'schedule' }}
     strategy:
       fail-fast: false
       matrix:
         # Running src/usage.ts directly needs type stripping without a flag (22.18+).
         node: [22, 24, 26]
+        # The oldest supported version. The first stable 7.1 release was 7.1.2.
+        typescript: ["7.1.2"]
+        include:
+          - { node: 24, typescript: latest, suffix: ", latest TypeScript" }
+          - { node: 24, typescript: next, suffix: ", nightly TypeScript" }
     defaults:
       run:
         shell: bash # adds pipefail
@@ -48,6 +58,15 @@ jobs:
           npm ci
           npm ci --prefix example
           npm ci --prefix example-runtime
+
+      - name: Install TypeScript ${{ matrix.typescript }}
+        env:
+          TYPESCRIPT: ${{ matrix.typescript }}
+        run: |
+          for dir in . example example-runtime; do
+            npm install --no-save --prefix "$dir" "typescript@$TYPESCRIPT"
+            (cd "$dir" && npx tsc --version)
+          done
 
       - name: Unit tests
         run: npm test
