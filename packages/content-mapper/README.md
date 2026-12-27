@@ -72,7 +72,9 @@ import type { FgaModel } from "./model.fga";
 const fga = new OpenFgaClient({ apiUrl, storeId }) as TypedClient<FgaModel>;
 
 await fga.writeTuples([{ object: "document:readme", relation: "viewer", user: "user:anne" }]);
-await fga.check({ object: "folder:plans", relation: "editor", user: "user:anne" }); // an error if folders have no editor
+
+// @ts-expect-error folders have no "editor"
+await fga.check({ object: "folder:plans", relation: "editor", user: "user:anne" });
 
 const { objects } = await fga.listObjects({ type: "document", relation: "viewer", user: "user:anne" });
 // objects is `document:${string}`[]
