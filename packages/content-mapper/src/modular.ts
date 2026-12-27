@@ -46,7 +46,7 @@ export function combineModules(content: string, read: (name: string) => string |
   const { names, diagnostics } = listModules(content);
   const modules = new Map<string, Module>();
   for (const { name, at } of names) {
-    const file = posix.normalize(name);
+    const file = modulePosixPath(name);
     const text = read(name);
     if (modules.has(file)) {
       diagnostics.push({ messageText: `The module '${name}' is listed twice.`, ...at, code: DiagnosticCode.Validation });
@@ -75,6 +75,9 @@ function combine(modules: Module[], diagnostics: Diagnostic[]): ModularModel {
   }
   return result;
 }
+
+/** The path of a module relative to `fga.mod`, in the form that imports use. Windows also allows `wiki\\pages.fga`. */
+export const modulePosixPath = (name: string) => posix.normalize(name.replaceAll("\\", "/"));
 
 /** The names of the modules that `fga.mod` lists. */
 export function listModules(content: string): { names: { name: string; at: Span }[]; diagnostics: Diagnostic[] } {
@@ -131,7 +134,8 @@ function merge(modules: Module[]): ModelJSON {
       } else if (types.has(type.type)) {
         report(module, `duplicate type definition ${type.type}`, defs.types.get(type.type));
       } else {
-        types.set(type.type, type);
+        // The transformer adds the file to its errors.
+        types.set(type.type, { ...type, metadata: { ...type.metadata, source_info: { file: module.name } } });
       }
     }
     for (const [name, condition] of Object.entries(parsed.authorizationModel.conditions ?? {})) {
@@ -154,7 +158,7 @@ function merge(modules: Module[]): ModelJSON {
         continue;
       }
       relations[name] = relation;
-      metadata[name] = extension.metadata?.relations?.[name] ?? {};
+      metadata[name] = { ...extension.metadata?.relations?.[name], source_info: { file: module.name } };
     }
     types.set(type.type, { ...type, relations, metadata: { ...type.metadata, relations: metadata } });
   }
@@ -195,16 +199,23 @@ function find(modules: Module[], get: (defs: Definitions) => Span | undefined): 
 }
 
 /** Where to show an error of the transformer. It names what is wrong, but has no position in the modules. */
-function findError(modules: Module[], { metadata }: errors.ModelValidationSingleError): Place | undefined {
+function findError(modules: Module[], { metadata, file, msg }: errors.ModelValidationSingleError): Place | undefined {
   if (!metadata) return undefined;
   const { symbol, relation, errorType } = metadata;
   // For an invalid `type#relation`, `type` is the one that was referred to.
   const type = metadata.offendingType ?? metadata.type;
-  const { ConditionNotUsed, TuplesetNotDirect } = errors.ValidationError;
+  const { ConditionNotUsed, ReservedRelationKeywords, TuplesetNotDirect } = errors.ValidationError;
   if (errorType === ConditionNotUsed) return find(modules, (defs) => defs.conditions.get(symbol));
   if (type === undefined || relation === undefined) {
-    // an invalid or reserved name
-    return find(modules, (defs) => defs.types.get(symbol) ?? [...defs.relations].find(([key]) => key.endsWith(`#${symbol}`))?.[1]);
+    // An invalid or reserved name. Only the message for an invalid name of a relation has its type.
+    const [, invalid] = /^relation '.*' of type '(.*)' does not match/.exec(msg) ?? [];
+    if (invalid !== undefined) return findRelation(modules, invalid, symbol);
+    const owner = modules.filter((m) => m.name === file);
+    return find(owner, (defs) =>
+      errorType === ReservedRelationKeywords
+        ? [...defs.relations].find(([key]) => key.endsWith(`#${symbol}`))?.[1]
+        : defs.types.get(symbol),
+    );
   }
 
   const place = findRelation(modules, type, relation);

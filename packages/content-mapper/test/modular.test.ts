@@ -11,6 +11,7 @@ import { build as vite } from "vite";
 import openfgaEsbuild from "../src/esbuild.ts";
 import { transformModFileToJS } from "../src/index.ts";
 import { combineModules } from "../src/modular.ts";
+import { transformModFile, transformModule } from "../src/modular-transform.ts";
 import openfgaVite from "../src/vite.ts";
 import { openProject as openInEditor } from "./lsp.ts";
 import { openProject } from "./project.ts";
@@ -233,6 +234,23 @@ test("validation errors point at the right name in the right module", () => {
   check("x: [user with no]", "`no` is not a defined condition in the model. [no]");
   check("x: x from parent", "`x` is an impossible relation for `group` (no entrypoint). [x]");
   check("x: [user]", "`spare` condition is not used in the model. [spare]", condition("spare"));
+});
+
+test("errors about names point at the module that has the name", () => {
+  const long = "r".repeat(60);
+  const found = problems({
+    "a.fga": `module a\n${type("user")}${type(long)}${type("a", "self: [user]")}`,
+    "b.fga": `module b\n${type("b", "self: [user]", `${long}: [user]`)}`,
+  });
+  assert.deepEqual(found.map((p) => p.replace(/: .* \[/, " [")), ["a.fga [self]", "b.fga [self]", `b.fga [${long}]`]);
+});
+
+test("imports use forward slashes for Windows paths", () => {
+  const files: Record<string, string> = { "core.fga": `module core\n${type("user")}`, "wiki\\pages.fga": `module wiki\n${type("page", "viewer: [user]")}` };
+  const mod = modFile(...Object.keys(files));
+  const model = combineModules(mod, (name) => files[name]);
+  assert.match(transformModFile(mod, model, { constants: true }).text, /from "\.\/wiki\/pages\.fga"/);
+  assert.match(transformModule(model.modules[1]!, model, { constants: true }).text, /from "\.\.\/fga\.mod"/);
 });
 
 test("a parent type can have a condition, and a type can't be named after a built-in property", () => {

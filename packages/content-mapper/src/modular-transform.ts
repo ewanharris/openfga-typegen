@@ -9,6 +9,7 @@ import { posix } from "node:path";
 import { generateModularConstants, generateModule, linkRelations } from "./constants.ts";
 import type { LinkedGroup } from "./constants.ts";
 import type { Model } from "./ir.ts";
+import { modulePosixPath } from "./modular.ts";
 import type { ModularModel, Module } from "./modular.ts";
 import { buildConstantMappings, fallback, SpanKindAlias } from "./transform.ts";
 import type { TransformOptions, TransformResult } from "./transform.ts";
@@ -19,7 +20,7 @@ const linkedGroups = (model: Model, modules: Module[]): LinkedGroup[] =>
 
 /** @param content the text of `fga.mod` */
 export function transformModFile(content: string, { model, modules, diagnostics }: ModularModel, opts: TransformOptions): TransformResult {
-  const imports = modules.filter((m) => m.content !== undefined).map((m) => `./${posix.normalize(m.name)}`);
+  const imports = modules.filter((m) => m.content !== undefined).map((m) => `./${modulePosixPath(m.name)}`);
   const importAll = imports.map((path) => `import type {} from ${JSON.stringify(path)};\n`).join("");
   if (!model) {
     const result: TransformResult = { text: fallback(opts) + importAll, extension: ".ts" };
@@ -43,7 +44,7 @@ export function transformModule(module: Module, { model, modules }: ModularModel
   if (module.diagnostics.length > 0) result.diagnostics = module.diagnostics;
   if (!model || !module.defs || !opts.constants) return result;
 
-  const up = posix.relative(posix.dirname(posix.normalize(module.name)), "fga.mod");
+  const up = posix.relative(posix.dirname(modulePosixPath(module.name)), "fga.mod");
   const modFile = up.startsWith("../") ? up : `./${up}`;
   const { text, anchors } = generateModule(model, module.defs, linkedGroups(model, modules), modFile);
   result.text = text;

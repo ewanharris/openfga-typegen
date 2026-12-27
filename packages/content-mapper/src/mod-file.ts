@@ -16,8 +16,16 @@ export interface OpenModularModel {
   content: string | undefined;
   /** The path and text of each module, or undefined for one that can't be read. */
   modules: Map<string, string | undefined>;
-  /** The result for the files as they are on disk. */
-  combined?: ModularModel;
+  /** The result for these files. */
+  combined?: Combined;
+  /** The same model with the latest unsaved text of `fga.mod`, which can list other modules. */
+  edited?: OpenModularModel | undefined;
+}
+
+export interface Combined {
+  model: ModularModel;
+  /** The modules by path. */
+  modules: Map<string, Module>;
 }
 
 /** The absolute path of a file, without symbolic links, so that paths can be compared. */
@@ -42,38 +50,49 @@ const modulePath = (modFile: string, name: string) => findFile(path.resolve(path
 /** @param modFile the path of `fga.mod` */
 export function openModularModel(modFile: string): OpenModularModel {
   const file = findFile(modFile);
-  const content = read(file);
+  return openModules(file, read(file), new Map());
+}
+
+/** @param known modules that were read before */
+function openModules(file: string, content: string | undefined, known: OpenModularModel["modules"]): OpenModularModel {
   const paths = listModules(content ?? "").names.map(({ name }) => modulePath(file, name));
-  return { file, content, modules: new Map(paths.map((p) => [p, read(p)])) };
+  return { file, content, modules: new Map(paths.map((p) => [p, known.has(p) ? known.get(p) : read(p)])) };
+}
+
+/** Use other text for `fga.mod`, which can be unsaved. */
+export function editModFile(opened: OpenModularModel, content: string): Combined {
+  opened.edited = content === opened.content ? undefined : openModules(opened.file, content, opened.modules);
+  return combine(opened.edited ?? opened);
+}
+
+/** The model that has the module `file`, with `content` as the text of that module. */
+export function editModule(opened: OpenModularModel, file: string, content: string): Combined | undefined {
+  const { edited } = opened;
+  const model = !opened.modules.has(file) && edited ? edited : opened;
+  if (!model.modules.has(file)) return undefined;
+  if (content === model.modules.get(file)) return combine(model);
+  return combine({ file: model.file, content: model.content, modules: new Map(model.modules).set(file, content) });
 }
 
 export const watchedFiles = (opened: OpenModularModel): string[] => [opened.file, ...opened.modules.keys()];
 
-/** The model, with other text for one of its files. */
-export function withContent(opened: OpenModularModel, file: string, content: string): ModularModel {
-  const combine = (modContent: string, modules: Map<string, string | undefined>) =>
-    combineModules(modContent, (name) => {
-      const module = modulePath(opened.file, name);
-      // An unsaved fga.mod can list files that weren't read before.
-      return modules.has(module) ? modules.get(module) : read(module);
-    });
-  if (file === opened.file) {
-    if (content !== opened.content) return combine(content, opened.modules);
-  } else if (content !== opened.modules.get(file)) {
-    return combine(opened.content ?? "", new Map(opened.modules).set(file, content));
-  }
-  return (opened.combined ??= combine(opened.content ?? "", opened.modules));
-}
-
-export function moduleOf(opened: OpenModularModel, model: ModularModel, file: string): Module | undefined {
-  return model.modules.find((m) => modulePath(opened.file, m.name) === file);
+function combine(opened: OpenModularModel): Combined {
+  if (opened.combined) return opened.combined;
+  const paths = new Map<string, string>(); // name -> path
+  const model = combineModules(opened.content ?? "", (name) => {
+    const file = modulePath(opened.file, name);
+    paths.set(name, file);
+    return opened.modules.get(file);
+  });
+  const modules = new Map(model.modules.map((m) => [paths.get(m.name)!, m]));
+  return (opened.combined = { model, modules });
 }
 
 /** A JavaScript module with the `rel` constants. Throws if the model has errors. */
 export function modularModelToJS(opened: OpenModularModel): string {
   if (opened.content === undefined) throw new Error(`Can't read ${opened.file}.`);
-  const { model, modules, diagnostics } = withContent(opened, opened.file, opened.content);
-  if (model) return generateConstantsJS(model);
+  const { model, modules } = combine(opened);
+  if (model.model) return generateConstantsJS(model.model);
 
   const describe = (file: string, content: string, found: Diagnostic[]) =>
     found.map((d) => {
@@ -81,8 +100,8 @@ export function modularModelToJS(opened: OpenModularModel): string {
       return `${file}:${before.length}:${before.at(-1)!.length + 1} ${d.messageText}`;
     });
   const problems = [
-    ...describe(opened.file, opened.content, diagnostics),
-    ...modules.flatMap((m) => describe(modulePath(opened.file, m.name), m.content ?? "", m.diagnostics)),
+    ...describe(opened.file, opened.content, model.diagnostics),
+    ...[...modules].flatMap(([file, m]) => describe(file, m.content ?? "", m.diagnostics)),
   ];
   throw new Error(problems.join("\n"));
 }

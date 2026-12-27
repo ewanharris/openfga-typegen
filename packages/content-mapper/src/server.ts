@@ -12,7 +12,7 @@ import path from "node:path";
 import { DiagnosticCode } from "./diagnostics.ts";
 import { errorMessage } from "./ir.ts";
 import { blankComments } from "./locate.ts";
-import { findFile, MOD_FILE, moduleOf, openModularModel, watchedFiles, withContent } from "./mod-file.ts";
+import { editModFile, editModule, findFile, MOD_FILE, openModularModel, watchedFiles } from "./mod-file.ts";
 import type { OpenModularModel } from "./mod-file.ts";
 import { transformModFile, transformModule } from "./modular-transform.ts";
 import { transform } from "./transform.ts";
@@ -75,14 +75,13 @@ function transformFile(project: Project, fileName: string | undefined, content: 
     const file = findFile(fileName);
     for (const opened of project.modularModels) {
       if (file === opened.file) {
-        return transformModFile(content, withContent(opened, file, content), project);
+        return transformModFile(content, editModFile(opened, content).model, project);
       }
     }
     const found = project.modularModels.flatMap((opened) => {
-      if (!opened.modules.has(file)) return [];
-      const model = withContent(opened, file, content);
-      const module = moduleOf(opened, model, file);
-      return module ? [{ model, module }] : [];
+      const combined = editModule(opened, file, content);
+      const module = combined?.modules.get(file);
+      return combined && module ? [{ model: combined.model, module }] : [];
     });
     // A module can be part of several models. Prefer one without errors, because
     // its fga.mod needs the names from this module.

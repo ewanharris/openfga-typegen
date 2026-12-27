@@ -90,6 +90,9 @@ test("modular models: the config identity follows the modules, and unsaved text 
   assert.deepEqual(a.watchedFiles, [file("fga.mod"), file("core.fga")].map((f) => f.replaceAll("\\", "/")));
   assert.equal((await open("b")).result.configIdentity, a.configIdentity);
   assert.match((await transform("a", "fga.mod", `${mod}  - docs.fga\n`)).result.text, /FgaType = "doc" \| "user"/);
+  // docs.fga is only in the unsaved fga.mod
+  assert.equal((await transform("a", "docs.fga", "module docs\ntype doc\n")).result.diagnostics, undefined);
+  assert.match((await transform("a", "fga.mod", mod)).result.text, /FgaType = "user"/);
   assert.equal((await transform("a", "core.fga", "module core\ntype user\ntype user\n")).result.diagnostics.length, 1);
   assert.match((await transform("a", "docs.fga", "module docs\n")).result.diagnostics[0].messageText, /isn't in any fga\.mod/);
 
