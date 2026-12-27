@@ -11,6 +11,7 @@ try it in an example.
 - `src/server.ts` speaks the [content mapper protocol](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
   over stdio.
 - `src/transform.ts` turns `.fga` text into TypeScript, diagnostics and span mappings.
+- `src/modular.ts` combines the modules of an `fga.mod`, and `src/modular-transform.ts` generates TypeScript for each file.
 - `test/typescript.test.ts` runs the mapper inside TypeScript, through its API (`typescript/sync`).
 - `example/` and `example-runtime/` are projects that use the mapper. Run `npm ci` and
   `npx tsc --noEmit --runExternalCode -p .` in either.

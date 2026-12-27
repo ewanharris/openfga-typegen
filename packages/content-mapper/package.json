@@ -42,9 +42,10 @@
       ],
       "compilerOptions": [],
       "extensions": [
-        ".fga"
+        ".fga",
+        ".mod"
       ],
-      "dynamicConfig": false
+      "dynamicConfig": true
     }
   },
   "dependencies": {

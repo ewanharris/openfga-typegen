@@ -2,6 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const serverPath = fileURLToPath(new URL("../dist/server.js", import.meta.url));
@@ -44,7 +47,7 @@ test("initialize / openProject / transform / closeProject, multiple projects, cl
   const init = await c.request("initialize", { positionEncodings: ["utf-8", "utf-16"] });
   assert.deepEqual(init.result, { positionEncoding: "utf-16", diagnosticSource: "openfga" });
 
-  assert.deepEqual((await c.request("openProject", { projectHandle: "a", configFileName: "/a/tsconfig.json", compilerOptions: {} })).result, {});
+  assert.deepEqual((await c.request("openProject", { projectHandle: "a", configFileName: "/a/tsconfig.json", compilerOptions: {} })).result.watchedFiles, []);
   const b = await c.request("openProject", { projectHandle: "b", configFileName: "/b/tsconfig.json", options: { mappings: false, bogus: 1 }, compilerOptions: {} });
   assert.deepEqual(b.result.optionDiagnostics.map((d: { path: unknown }) => d.path), [["bogus"]]);
 
@@ -64,4 +67,37 @@ test("initialize / openProject / transform / closeProject, multiple projects, cl
 
   c.proc.stdin.end();
   assert.equal(await c.exited, 0);
+});
+
+test("modular models: the config identity follows the modules, and unsaved text is used", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "fga-server-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = (name: string) => path.join(dir, name);
+  const mod = 'schema: "1.2"\ncontents:\n  - core.fga\n';
+  writeFileSync(file("fga.mod"), mod);
+  writeFileSync(file("core.fga"), "module core\ntype user\n");
+  writeFileSync(file("docs.fga"), "module docs\ntype doc\n");
+
+  const c = client();
+  t.after(() => c.proc.kill());
+  await c.request("initialize", { positionEncodings: ["utf-16"] });
+  const open = (projectHandle: string) =>
+    c.request("openProject", { projectHandle, configFileName: file("tsconfig.json"), options: { modularModels: ["fga.mod"] }, compilerOptions: {} });
+  const transform = (projectHandle: string, name: string, content: string) =>
+    c.request("transform", { projectHandle, fileName: file(name), content });
+
+  const a = (await open("a")).result;
+  assert.deepEqual(a.watchedFiles, [file("fga.mod"), file("core.fga")].map((f) => f.replaceAll("\\", "/")));
+  assert.equal((await open("b")).result.configIdentity, a.configIdentity);
+  assert.match((await transform("a", "fga.mod", `${mod}  - docs.fga\n`)).result.text, /FgaType = "doc" \| "user"/);
+  assert.equal((await transform("a", "core.fga", "module core\ntype user\ntype user\n")).result.diagnostics.length, 1);
+  assert.match((await transform("a", "docs.fga", "module docs\n")).result.diagnostics[0].messageText, /isn't in any fga\.mod/);
+
+  writeFileSync(file("core.fga"), "module core\ntype user\ntype team\n");
+  assert.notEqual((await open("c")).result.configIdentity, a.configIdentity);
+  assert.match((await transform("c", "fga.mod", mod)).result.text, /FgaType = "team" \| "user"/);
+
+  writeFileSync(file("fga.mod"), `${mod}  - docs.txt\n`);
+  await open("d");
+  assert.equal((await transform("d", "core.fga", "module core\n")).result.diagnostics, undefined);
 });

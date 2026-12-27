@@ -33,10 +33,12 @@ export type Ref =
 
 export interface Definitions {
   model: Span | null;
+  /** The name in `module name`, the header of a file of a modular model. */
+  module: Span | null;
   /** `line` is the trimmed source line. */
   types: Map<string, Span & { line: string }>;
-  /** Keyed by `type#relation`. */
-  relations: Map<string, Span & { line: string }>;
+  /** Keyed by `type#relation`. `body` is everything after the name. */
+  relations: Map<string, Span & { line: string; body: Span }>;
   conditions: Map<string, Span>;
   refs: Ref[];
 }
@@ -49,6 +51,14 @@ export interface Definitions {
 function stripComments(line: string): string {
   if (line.trimStart()[0] === "#") return "";
   return line.split(" #")[0]!.trimEnd();
+}
+
+/** The text with every comment replaced by spaces, so that offsets stay the same. */
+export function blankComments(content: string): string {
+  return content
+    .split("\n")
+    .map((line) => stripComments(line).padEnd(line.length))
+    .join("\n");
 }
 
 function createLexer(content: string) {
@@ -74,8 +84,8 @@ export function findTypeWithRelations(content: string, names: string[]): Antlr.T
 }
 
 /**
- * Locate definitions and in-model references. Expects a model that already
- * parsed without errors. `extend type` (modular models) is not handled.
+ * Locate definitions and in-model references. Expects a model or module that
+ * already parsed without errors. `extend type x` counts as a definition of x.
  */
 export function locateDefinitions(content: string): Definitions {
   const lines = content.split("\n");
@@ -93,7 +103,7 @@ export function locateDefinitions(content: string): Definitions {
   const span = (token: Antlr.Token): Span => ({ start: starts[token.line - 1]! + token.column, length: token.text.length });
   const defSpan = (token: Antlr.Token) => ({ ...span(token), line: lines[token.line - 1]!.trim() });
 
-  const defs: Definitions = { model: null, types: new Map(), relations: new Map(), conditions: new Map(), refs: [] };
+  const defs: Definitions = { model: null, module: null, types: new Map(), relations: new Map(), conditions: new Map(), refs: [] };
   let type = ""; // the type whose relations are being walked
 
   const listener = new Listener();
@@ -101,15 +111,23 @@ export function locateDefinitions(content: string): Definitions {
     const token = ctx.MODEL()?.symbol;
     if (token) defs.model = span(token);
   };
+  listener.enterModuleHeader = (ctx) => {
+    if (ctx._moduleName) defs.module = span(ctx._moduleName.start);
+  };
   listener.enterTypeDef = (ctx) => {
     type = "";
-    if (!ctx._typeName || ctx.EXTEND()) return;
+    if (!ctx._typeName) return;
     type = ctx._typeName.getText();
     defs.types.set(type, defSpan(ctx._typeName.start));
   };
   listener.enterRelationDeclaration = (ctx) => {
     const name = ctx.relationName();
-    if (type && name) defs.relations.set(`${type}#${name.getText()}`, defSpan(name.start));
+    if (!type || !name) return;
+    const def = defSpan(name.start);
+    const start = def.start + def.length;
+    const last = span(ctx.stop ?? name.start);
+    const body = { start, length: last.start + last.length - start };
+    defs.relations.set(`${type}#${name.getText()}`, { ...def, body });
   };
   // [user, user:*, group#member, user with cond]
   listener.enterRelationDefTypeRestrictionBase = (ctx) => {

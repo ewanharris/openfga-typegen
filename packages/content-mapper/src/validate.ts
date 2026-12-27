@@ -1,5 +1,6 @@
 import { errors, transformer, validator } from "@openfga/syntax-transformer";
 import { findMissingEntryPoints } from "./entry-points.ts";
+import type { MissingEntryPoint } from "./entry-points.ts";
 import type { ModelJSON } from "./ir.ts";
 import { findTypeWithRelations, locateDefinitions } from "./locate.ts";
 
@@ -16,11 +17,15 @@ export function validate(content: string): void {
   const found = validateWithoutEntryPoints(model, content);
   // Like the transformer, look for entry points only if nothing else is wrong
   // with the types.
-  if (found.every((e) => e.metadata?.errorType === errors.ValidationError.ConditionNotUsed)) {
+  if (onlyUnusedConditions(found)) {
     found.unshift(...entryPointErrors(model, content));
   }
   if (found.length > 0) throw new errors.ModelValidationError(found);
 }
+
+/** Whether nothing is wrong with the types, so that their entry points can be checked. */
+export const onlyUnusedConditions = (found: errors.ModelValidationSingleError[]) =>
+  found.every((e) => e.metadata?.errorType === errors.ValidationError.ConditionNotUsed);
 
 // No model can define this type, because a name can't have a $ in the DSL.
 const DUPLICATE_TYPE = "$duplicate";
@@ -28,9 +33,9 @@ const DUPLICATE_TYPE = "$duplicate";
 /**
  * validateJSON skips its entry point check once it has found another error. So
  * add a type twice, which it reports right before that check, and then remove
- * that error.
+ * that error. The errors have positions only if there is a `content`.
  */
-function validateWithoutEntryPoints(model: ModelJSON, content: string): errors.ModelValidationSingleError[] {
+export function validateWithoutEntryPoints(model: ModelJSON, content?: string): errors.ModelValidationSingleError[] {
   const types = [...(model.type_definitions ?? []), { type: DUPLICATE_TYPE }, { type: DUPLICATE_TYPE }];
   try {
     validator.validateJSON({ id: "", ...model, type_definitions: types }, {}, content);
@@ -45,7 +50,8 @@ function entryPointErrors(model: ModelJSON, content: string): errors.ModelValida
   const missing = findMissingEntryPoints(model.type_definitions ?? []);
   if (missing.length === 0) return [];
   const { relations } = locateDefinitions(content);
-  return missing.map(({ type, relation, loop }) => {
+  return missing.map((m) => {
+    const { type, relation } = m;
     const at = relations.get(`${type}#${relation}`) ?? { start: 0, length: 0 };
     const before = content.slice(0, at.start).split("\n");
     const line = before.length - 1;
@@ -53,10 +59,13 @@ function entryPointErrors(model: ModelJSON, content: string): errors.ModelValida
     return new errors.ModelValidationSingleError({
       line: { start: line, end: line },
       column: { start: column, end: column + at.length },
-      msg: `\`${relation}\` is an impossible relation for \`${type}\` (${loop ? "potential loop" : "no entrypoint"}).`,
+      msg: entryPointMessage(m),
     });
   });
 }
+
+export const entryPointMessage = ({ type, relation, loop }: MissingEntryPoint) =>
+  `\`${relation}\` is an impossible relation for \`${type}\` (${loop ? "potential loop" : "no entrypoint"}).`;
 
 const BUILT_IN_NAMES = Object.getOwnPropertyNames(Object.prototype);
 
@@ -67,7 +76,7 @@ const BUILT_IN_NAMES = Object.getOwnPropertyNames(Object.prototype);
  * Object.prototype, which can break every model that this process reads later.
  * So stop before it sees the name.
  */
-function rejectBuiltInTypeNames(content: string): void {
+export function rejectBuiltInTypeNames(content: string): void {
   const names = BUILT_IN_NAMES.filter((name) => content.includes(name));
   if (names.length === 0) return;
   const token = findTypeWithRelations(content, names);

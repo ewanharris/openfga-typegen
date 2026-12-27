@@ -1,7 +1,7 @@
 // A small client for `tsc --lsp`, for renames: TypeScript's API (see
 // project.ts) covers the rest, but has no rename.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,19 +26,22 @@ interface WorkspaceEdit {
   documentChanges?: { textDocument: { uri: string }; edits: TextEdit[] }[];
 }
 
-export async function openProject(files: Files) {
+export async function openProject(files: Files, options: object = {}) {
   const { name }: { name: string } = JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf8"));
-  const dir = mkdtempSync(path.join(tmpdir(), "fga-lsp-"));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "fga-lsp-")));
   const link = path.join(dir, "node_modules", name);
   mkdirSync(path.dirname(link), { recursive: true });
   symlinkSync(packageDir, link, "junction");
   const tsconfig = {
     compilerOptions: { module: "nodenext", strict: true, noEmit: true },
-    contentMappers: [{ package: name, options: { constants: true } }],
+    contentMappers: [{ package: name, options: { constants: true, ...options } }],
     include: ["*.ts"],
   };
   writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify(tsconfig));
-  for (const [file, text] of Object.entries(files)) writeFileSync(path.join(dir, file), text);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), text);
+  }
 
   const proc = spawn(process.execPath, [tsc, "--lsp", "--stdio"], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
   const exited = new Promise((resolve) => proc.on("exit", resolve));
@@ -81,7 +84,7 @@ export async function openProject(files: Files) {
     });
 
   const uriOf = (file: string) => pathToFileURL(path.join(dir, file)).href;
-  const fileOf = (uri: string) => path.basename(fileURLToPath(uri));
+  const fileOf = (uri: string) => path.relative(dir, fileURLToPath(uri)).replaceAll(path.sep, "/");
   /** `marked` is a snippet of the file with `|` at the cursor. */
   const at = (file: string, marked: string) => {
     const text = files[file]!;

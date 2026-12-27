@@ -7,8 +7,16 @@
 // many projects, so per-project state is keyed by projectHandle. Logs go to
 // stderr only (stdout is the protocol channel).
 
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { DiagnosticCode } from "./diagnostics.ts";
 import { errorMessage } from "./ir.ts";
+import { blankComments } from "./locate.ts";
+import { findFile, MOD_FILE, moduleOf, openModularModel, watchedFiles, withContent } from "./mod-file.ts";
+import type { OpenModularModel } from "./mod-file.ts";
+import { transformModFile, transformModule } from "./modular-transform.ts";
 import { transform } from "./transform.ts";
+import type { TransformResult } from "./transform.ts";
 
 const log = (...args: unknown[]) => {
   if (process.env.OPENFGA_MAPPER_DEBUG) console.error("[openfga-mapper]", ...args);
@@ -17,6 +25,9 @@ const log = (...args: unknown[]) => {
 interface Project {
   mappings: boolean;
   constants: boolean;
+  /** The directory of tsconfig.json. */
+  dir: string;
+  modularModels: OpenModularModel[];
 }
 const projects = new Map<string, Project>();
 
@@ -42,6 +53,67 @@ interface OptionDiagnostic {
   code: number;
 }
 
+/** Read the models in the `modularModels` option, and report the ones that can't be used. */
+function openModularModels(project: Project, value: unknown): OptionDiagnostic[] {
+  const option = "modularModels";
+  if (!Array.isArray(value)) {
+    return [{ path: [option], messageText: `'${option}' must be a list of paths to ${MOD_FILE} files.`, code: 3 }];
+  }
+  return value.flatMap((entry: unknown, i): OptionDiagnostic[] => {
+    if (typeof entry !== "string" || path.basename(entry) !== MOD_FILE) {
+      return [{ path: [option, i], messageText: `Expected the path of an ${MOD_FILE} file.`, code: 3 }];
+    }
+    const model = openModularModel(path.resolve(project.dir, entry));
+    project.modularModels.push(model);
+    return model.content === undefined ? [{ path: [option, i], messageText: `Can't read ${model.file}.`, code: 4 }] : [];
+  });
+}
+
+/** `content` can be newer than the file, if it's open in an editor. */
+function transformFile(project: Project, fileName: string | undefined, content: string): TransformResult {
+  if (fileName !== undefined) {
+    const file = findFile(fileName);
+    for (const opened of project.modularModels) {
+      if (file === opened.file) {
+        return transformModFile(content, withContent(opened, file, content), project);
+      }
+    }
+    const found = project.modularModels.flatMap((opened) => {
+      if (!opened.modules.has(file)) return [];
+      const model = withContent(opened, file, content);
+      const module = moduleOf(opened, model, file);
+      return module ? [{ model, module }] : [];
+    });
+    // A module can be part of several models. Prefer one without errors, because
+    // its fga.mod needs the names from this module.
+    const main = found.find(({ model }) => model.model) ?? found[0];
+    if (main) {
+      const result = transformModule(main.module, main.model, project);
+      const diagnostics = new Map(found.flatMap(({ module }) => module.diagnostics).map((d) => [JSON.stringify(d), d]));
+      if (diagnostics.size > 0) result.diagnostics = [...diagnostics.values()];
+      return result;
+    }
+    const problem = (messageText: string): TransformResult => ({
+      text: "export {};\n",
+      extension: ".ts",
+      diagnostics: [{ messageText, start: 0, length: content.split(/\r?\n/, 1)[0]!.length, code: DiagnosticCode.Validation }],
+    });
+    if (path.basename(file) === MOD_FILE) {
+      const relative = path.relative(findFile(project.dir), file).replaceAll(path.sep, "/");
+      const entry = JSON.stringify(relative.startsWith("../") ? relative : `./${relative}`);
+      return problem(`Add this file to the options of the openfga content mapper in tsconfig.json: "modularModels": [${entry}].`);
+    }
+    // The mapper gets every .mod file in the project, such as Go's go.mod.
+    if (file.endsWith(".mod")) return { text: "export {};\n", extension: ".ts" };
+    if (/^\s*module\s/.test(blankComments(content))) {
+      // If an fga.mod has an error, it isn't known which modules it lists.
+      if (project.modularModels.some((opened) => opened.modules.size === 0)) return { text: "export {};\n", extension: ".ts" };
+      return problem(`This module isn't in any ${MOD_FILE} file that the 'modularModels' option lists.`);
+    }
+  }
+  return transform(content, { fileName, ...project });
+}
+
 const handlers: Record<string, (params: Params) => unknown> = {
   initialize(params) {
     log("initialize", JSON.stringify(params));
@@ -55,7 +127,8 @@ const handlers: Record<string, (params: Params) => unknown> = {
   openProject(params) {
     const { projectHandle, configFileName, options } = params ?? {};
     if (typeof projectHandle !== "string") throw new RpcError(InvalidParams, "projectHandle is required");
-    const project: Project = { mappings: true, constants: false };
+    const dir = path.dirname(typeof configFileName === "string" && configFileName ? configFileName : path.resolve("tsconfig.json"));
+    const project: Project = { mappings: true, constants: false, dir, modularModels: [] };
     projects.set(projectHandle, project);
     log("openProject", projectHandle, configFileName, JSON.stringify(options));
 
@@ -65,7 +138,9 @@ const handlers: Record<string, (params: Params) => unknown> = {
         optionDiagnostics.push({ path: [], messageText: "openfga content mapper options must be an object", code: 1 });
       } else {
         for (const [key, value] of Object.entries(options)) {
-          if (key !== "mappings" && key !== "constants") {
+          if (key === "modularModels") {
+            optionDiagnostics.push(...openModularModels(project, value));
+          } else if (key !== "mappings" && key !== "constants") {
             optionDiagnostics.push({ path: [key], messageText: `Unknown openfga content mapper option '${key}'.`, code: 2 });
           } else if (typeof value !== "boolean") {
             optionDiagnostics.push({ path: [key], messageText: `'${key}' must be a boolean.`, code: 3 });
@@ -75,8 +150,14 @@ const handlers: Record<string, (params: Params) => unknown> = {
         }
       }
     }
-    // Static config: no configIdentity / watchedFiles.
-    return optionDiagnostics.length ? { optionDiagnostics } : {};
+    // The modules are the only thing outside the transformed file that its
+    // output depends on. TypeScript opens the project again when one changes.
+    const sources = project.modularModels.map((m) => [m.file, m.content ?? null, [...m.modules].map(([k, v]) => [k, v ?? null])]);
+    return {
+      configIdentity: createHash("sha256").update(JSON.stringify(sources)).digest("hex"),
+      watchedFiles: project.modularModels.flatMap(watchedFiles).map((file) => file.replaceAll(path.sep, "/")),
+      ...(optionDiagnostics.length ? { optionDiagnostics } : {}),
+    };
   },
 
   transform(params) {
@@ -85,10 +166,7 @@ const handlers: Record<string, (params: Params) => unknown> = {
     if (!project) throw new RpcError(InvalidParams, `unknown projectHandle ${projectHandle}`);
     if (typeof content !== "string") throw new RpcError(InvalidParams, "content must be a string");
     const t0 = performance.now();
-    const result = transform(content, {
-      fileName: typeof fileName === "string" ? fileName : undefined,
-      ...project,
-    });
+    const result = transformFile(project, typeof fileName === "string" ? fileName : undefined, content);
     log("transform", fileName, `${(performance.now() - t0).toFixed(1)}ms`, `diagnostics=${result.diagnostics?.length ?? 0}`);
     return result;
   },
