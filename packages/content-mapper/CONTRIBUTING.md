@@ -15,6 +15,9 @@ try it in an example.
 - `example/` and `example-runtime/` are projects that use the mapper. Run `npm ci` and
   `npx tsc --noEmit --runExternalCode -p .` in either.
 
+CI also runs with the latest TypeScript release and the nightly build. To test with the nightly build yourself, run
+`npm install --no-save typescript@next` before `npm test`. `npm ci` puts the usual version back.
+
 To see the messages between TypeScript and the mapper, set `TS_CONTENT_MAPPER_DEBUG=1` when you run `tsc`. The
 [Content Mapper Inspector](https://marketplace.visualstudio.com/items?itemName=andrewbranch.vscode-content-mapper-inspector)
 for VS Code shows the generated TypeScript and the mappings.
