@@ -149,5 +149,6 @@ While a model has errors, everything it exports is `any`, so you only see the er
 - Rename misses `FgaRelations["document"]["viewer"]` in a file that doesn't use `viewer` in any other way. `tsc` then
   reports an error there.
 - Names that every JavaScript object has, such as `constructor`, can't be used for relations, or for types that have relations.
-- Plain strings such as `relation: "viewer"` are type-checked, but don't link to the `.fga` file. Use the constants
-  for that.
+- Plain strings such as `"viewer"` are type-checked, but don't link to the `.fga` file. In tuples that you write or
+  delete, go to definition works on the word `relation` in `relation: "viewer"` instead. If several types have that
+  relation, it can offer all of them. Use the constants for links everywhere.

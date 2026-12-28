@@ -119,3 +119,34 @@ test("rename: types that only share a relation name are left alone", { timeout: 
     assert.equal(renamed["model.fga"], files["model.fga"].replace(`${define}viewer`, `${define}reader`));
   });
 });
+
+test("go to definition on a `relation` key leads to the model, and rename doesn't", { timeout: 60_000 }, async () => {
+  const files = {
+    "model.fga": `model
+  schema 1.1
+type user
+type folder
+  relations
+    define viewer: [user]
+type doc
+  relations
+    define editor: [user]
+    define viewer: [user] or editor
+`,
+    "usage.ts": `import type { FgaWriteTuple } from "./model.fga";
+export const a: FgaWriteTuple = { object: "doc:1", relation: "editor", user: "user:anne" };
+export const b: FgaWriteTuple = { object: "doc:1", relation: "viewer", user: "user:anne" };
+`,
+  };
+  await withProject(files, async (project) => {
+    assert.deepEqual(await project.definitions("usage.ts", 'rel|ation: "editor"'), ["model.fga:9 editor"]);
+    // TypeScript doesn't use the object to choose between the types.
+    assert.deepEqual(await project.definitions("usage.ts", 'rel|ation: "viewer"'), ["model.fga:10 viewer", "model.fga:6 viewer"]);
+    // The links don't add anything to a definition inside the model.
+    assert.deepEqual(await project.definitions("model.fga", "define vi|ewer: [user] or"), ["model.fga:10 viewer"]);
+
+    // TypeScript may refuse this rename. If it doesn't, the model must stay the same.
+    const renamed = await project.rename("usage.ts", 'rel|ation: "editor"', "renamed").catch(() => files);
+    assert.equal(renamed["model.fga"], files["model.fga"]);
+  });
+});

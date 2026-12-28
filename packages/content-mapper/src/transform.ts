@@ -23,7 +23,9 @@ export const DiagnosticCode = {
 
 // SpanMapKind / SpanMapFeature from contentmapper.schema.json
 const SpanKindVerbatim = 0;
+const SpanKindAtom = 1;
 const SpanKindAlias = 2;
+const SpanFeatureDefinition = 8;
 
 // Parts of the `constants` output whose names map back to the .fga file.
 // Several parts may map to the same original span.
@@ -197,9 +199,24 @@ function toDiagnostics(err: unknown, content: string, lines: number[]): Diagnost
 // TS back to where they are defined in the .fga.
 
 /**
- * Build SpanMapSegments. The protocol requires segments to be ordered and
- * disjoint in virtual space *and* within the original text, so each original
- * definition can be the target of only one virtual span. We map the first
+ * Links the `relation` key in FgaWriteTuple to the relation, so that go to
+ * definition works on the key in `relation: "viewer"`. TypeScript has no
+ * definition for the string itself. Other features, such as rename, must not use
+ * this link. It isn't an alias, because errors would then call the key "viewer".
+ *
+ * The other tuple types have one key for all relations of a type. Splitting them
+ * up would make TypeScript reject some variables that can be one of many
+ * relations, because it only tries 25 combinations.
+ */
+function relationKeyMapping(a: Anchor | ConstantAnchor, defs: Definitions): SpanMapSegment | undefined {
+  if (a.kind !== "relationKey") return undefined;
+  const target = defs.relations.get(`${a.type}#${a.relation}`);
+  return target && [a.start, a.length, target.start, target.length, SpanKindAtom, SpanFeatureDefinition];
+}
+
+/**
+ * Build SpanMapSegments. Apart from the `relation` keys, each original
+ * definition is the target of only one virtual span. We map the first
  * occurrence of each name: types in `FgaType`, relations in
  * `FgaTypeRelation`, conditions in `FgaCondition`.
  */
@@ -207,6 +224,8 @@ function buildMappings(anchors: Anchor[], defs: Definitions): SpanMapSegment[] {
   const used = new Set<string>();
   const segs: SpanMapSegment[] = [];
   for (const a of anchors) {
+    const keyMapping = relationKeyMapping(a, defs);
+    if (keyMapping) segs.push(keyMapping);
     let target: Span | null | undefined;
     let key = "";
     if (a.kind === "model") {
@@ -241,6 +260,8 @@ function buildConstantMappings(anchors: (Anchor | ConstantAnchor)[], defs: Defin
   const segs: SpanMapSegment[] = [];
   const used = new Set<string>();
   for (const a of anchors) {
+    const keyMapping = relationKeyMapping(a, defs);
+    if (keyMapping) segs.push(keyMapping);
     let target: Span | null | undefined;
     let key: string;
     if (a.kind === "model") {

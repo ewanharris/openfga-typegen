@@ -57,7 +57,8 @@ test("CRLF line endings keep offsets right", () => {
 });
 
 test("mappings: ordered, disjoint in virtual space, and each span names the same identifier", () => {
-  const { text, mappings = [] } = transform(model);
+  const { text, mappings: all = [] } = transform(model);
+  const mappings = all.filter(([, , , , kind]) => kind !== 1); // the `relation` keys have their own test
   assert.ok(mappings.length > 0);
   let lastEnd = 0;
   const seenOriginal: [start: number, end: number][] = [];
@@ -72,4 +73,22 @@ test("mappings: ordered, disjoint in virtual space, and each span names the same
   // every type, relation and the condition is mapped exactly once
   // types: user, group, folder, document (4); relations: 1 + 2 + 6 (9); conditions: 1
   assert.equal(mappings.length, 1 + 4 + 9 + 1); // + FgaModel <-> `model`
+});
+
+test("mappings: every `relation` key in FgaWriteTuple links to its relation, for go to definition only", () => {
+  for (const constants of [false, true]) {
+    const { text, mappings = [] } = transform(model, { constants });
+    let lastEnd = 0;
+    for (const [start, length] of mappings) {
+      assert.ok(start >= lastEnd, "ordered + disjoint in virtual space");
+      lastEnd = start + length;
+    }
+    const keys = mappings.filter(([, , , , kind]) => kind === 1);
+    assert.equal(keys.length, text.match(/; relation: "[^"]*"; user: /g)!.length);
+    for (const [vs, vl, os, ol, , features] of keys) {
+      assert.equal(text.slice(vs, vs + vl), "relation");
+      assert.ok(text.startsWith(`relation: "${model.slice(os, os + ol)}"`, vs));
+      assert.equal(features, 8);
+    }
+  }
 });

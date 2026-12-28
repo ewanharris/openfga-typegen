@@ -24,7 +24,7 @@ test("constants: verbatim segments are text-identical and ordered in virtual spa
   }
   // `define viewer` on document is the target of FgaRelations, rel (and not of refs)
   const at = model.indexOf("viewer", model.indexOf("define viewer", model.indexOf("type document")));
-  assert.equal(mappings.filter((m) => m[2] === at).length, 2);
+  assert.equal(mappings.filter((m) => m[2] === at && m[4] === 0).length, 2);
 });
 
 test("transformToJS: plain ESM constants", async () => {

@@ -13,6 +13,7 @@ export type AnchorName =
   | { kind: "model"; section: string }
   | { kind: "type"; type: string; section: string }
   | { kind: "relation"; type: string; relation: string; section: string }
+  | { kind: "relationKey"; type: string; relation: string; section: string }
   | { kind: "condition"; condition: string; section: string };
 export type Anchor = AnchorName & { start: number; length: number };
 
@@ -50,6 +51,11 @@ class Piece {
     this.anchors.push({ ...anchor, start: this.text.length + 1, length: value.length });
     this.text += quote(value);
     return this;
+  }
+  /** Append the key `relation`, with an anchor for the relation that its value names. */
+  relationKey(type: string, relation: string): this {
+    this.anchors.push({ kind: "relationKey", type, relation, section: "FgaWriteTuple", start: this.text.length, length: "relation".length });
+    return this.add("relation");
   }
 }
 
@@ -150,7 +156,9 @@ function writeTupleMembers(types: Type[]): Piece[] {
         const condition =
           cond !== "" ? `condition: Extract<FgaCondition, { name: ${quote(cond)} }>` : "condition?: never";
         members.push(
-          new Piece(`{ object: ${objectID(t.name)}; relation: `)
+          new Piece(`{ object: ${objectID(t.name)}; `)
+            .relationKey(t.name, rel.name)
+            .add(": ")
             .name(rel.name, { kind: "relation", type: t.name, relation: rel.name, section: "FgaWriteTuple" })
             .add(`; user: ${[...users].join(" | ")}; ${condition} }`),
         );
