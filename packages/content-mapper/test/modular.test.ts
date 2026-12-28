@@ -152,18 +152,24 @@ test("problems with the modularModels option", (t) => {
 });
 
 test("a module can be part of several models", (t) => {
-  const core = `module core\n${type("user")}${type("doc", "viewer: [user]")}`;
   const files = {
     "a/fga.mod": modFile("core.fga", "ext.fga"),
-    "a/core.fga": core,
-    "a/ext.fga": `module ext\nextend ${type("team", "member: [user]")}`,
-    "fga.mod": modFile("a/core.fga"),
-    "usage.ts": 'import { rel } from "./fga.mod";\nrel.doc.viewer;\nrel.doc.editor;\nimport "./a/fga.mod";\n',
+    "a/core.fga": `module core\n${type("user")}${type("doc", "viewer: [user]")}${condition("ok")}`,
+    "a/ext.fga": `module ext\nextend ${type("doc", "editor: [user]")}`,
+    "fga.mod": modFile("a/core.fga", "uses.fga"),
+    "uses.fga": `module uses\nextend ${type("doc", "owner: [user with ok]")}`,
   };
-  const errors = openProject(t, files, withConstants).errors();
-  assert.equal(errors.length, 2);
-  assert.match(errors[0]!, /^ext\.fga:2:13 openfga1002 extended type team does not exist/);
-  assert.match(errors[1]!, /^usage\.ts:3:9 TS2339/);
+  const errors = (usage: string) => openProject(t, { ...files, "usage.ts": usage }, withConstants).errors();
+  // Nothing in a/fga.mod uses the condition, but that only matters if it's imported.
+  const used = 'import { rel } from "./fga.mod";\nrel.doc.viewer;\nrel.doc.owner;\nrel.doc.editor;\n';
+  const found = errors(used);
+  assert.equal(found.length, 1);
+  assert.match(found[0]!, /^usage\.ts:4:9 TS2339/);
+  assert.deepEqual(errors('import "./a/fga.mod";\n'), [
+    "fga.mod:3:5 openfga1002 In 'core.fga': `ok` condition is not used in the model.",
+  ]);
+  files["a/core.fga"] = files["a/core.fga"].replace("[user]", "[usr]");
+  assert.deepEqual(errors(used), ["core.fga:5:21 openfga1002 `usr` is not a valid type."]);
 });
 
 test("a byte order mark in a module is ignored", (t) => {

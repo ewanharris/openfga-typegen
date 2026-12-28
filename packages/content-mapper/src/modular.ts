@@ -21,6 +21,8 @@ import { entryPointMessage, onlyUnusedConditions, rejectBuiltInTypeNames, valida
 export interface Module {
   /** The path in `fga.mod`, relative to that file. */
   name: string;
+  /** Where `fga.mod` lists it. */
+  at: Span;
   /** Undefined if the file can't be read. */
   content: string | undefined;
   /** Undefined if the file has syntax errors or isn't a module. */
@@ -55,7 +57,7 @@ export function combineModules(content: string, read: (name: string) => string |
     if (text === undefined) {
       diagnostics.push({ messageText: `Can't read the module '${name}'.`, ...at, code: DiagnosticCode.Validation });
     }
-    modules.set(file, { name, content: text, defs: undefined, diagnostics: [] });
+    modules.set(file, { name, at, content: text, defs: undefined, diagnostics: [] });
   }
   return combine([...modules.values()], diagnostics);
 }

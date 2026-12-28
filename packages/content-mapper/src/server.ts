@@ -10,10 +10,12 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { DiagnosticCode } from "./diagnostics.ts";
+import type { Diagnostic } from "./diagnostics.ts";
 import { errorMessage } from "./ir.ts";
 import { blankComments } from "./locate.ts";
-import { editModFile, editModule, findFile, MOD_FILE, openModularModel, searchModFiles, watchedFiles } from "./mod-file.ts";
+import { combine, editModFile, editModule, findFile, MOD_FILE, openModularModel, searchModFiles, watchedFiles } from "./mod-file.ts";
 import type { OpenModularModel } from "./mod-file.ts";
+import type { Module } from "./modular.ts";
 import { transformModFile, transformModule } from "./modular-transform.ts";
 import { transform } from "./transform.ts";
 import type { TransformResult } from "./transform.ts";
@@ -71,13 +73,31 @@ function openModularModels(project: Project, value: unknown): OptionDiagnostic[]
   });
 }
 
+/**
+ * The problems that a module has in every model it is part of. The others are
+ * shown in the `fga.mod` of their model, because the project may not use it.
+ * @param modules the module in each model
+ */
+function sharedDiagnostics([module, ...others]: [Module, ...Module[]]): Diagnostic[] {
+  const same = (a: Diagnostic, b: Diagnostic) => a.messageText === b.messageText && a.start === b.start && a.length === b.length;
+  return module.diagnostics.filter((d) => others.every((other) => other.diagnostics.some((o) => same(d, o))));
+}
+
 /** `content` can be newer than the file, if it's open in an editor. */
 function transformFile(project: Project, fileName: string | undefined, content: string): TransformResult {
   if (fileName !== undefined) {
     const file = findFile(fileName);
     for (const opened of project.modularModels) {
       if (file === opened.file) {
-        return transformModFile(content, editModFile(opened, content).model, project);
+        const { model, modules } = editModFile(opened, content);
+        const others = project.modularModels.filter((other) => other !== opened).map(combine);
+        const hidden = [...modules].flatMap(([moduleFile, module]) => {
+          const shown = sharedDiagnostics([module, ...others.flatMap((other) => other.modules.get(moduleFile) ?? [])]);
+          return module.diagnostics
+            .filter((d) => !shown.includes(d))
+            .map((d) => ({ ...d, messageText: `In '${module.name}': ${d.messageText}`, ...module.at }));
+        });
+        return transformModFile(content, { ...model, diagnostics: [...model.diagnostics, ...hidden] }, project);
       }
     }
     const found = project.modularModels.flatMap((opened) => {
@@ -90,8 +110,9 @@ function transformFile(project: Project, fileName: string | undefined, content: 
     const main = found.find(({ model }) => model.model) ?? found[0];
     if (main) {
       const result = transformModule(main.module, main.model, project);
-      const diagnostics = new Map(found.flatMap(({ module }) => module.diagnostics).map((d) => [JSON.stringify(d), d]));
-      if (diagnostics.size > 0) result.diagnostics = [...diagnostics.values()];
+      const diagnostics = sharedDiagnostics([main.module, ...found.map(({ module }) => module)]);
+      if (diagnostics.length > 0) result.diagnostics = diagnostics;
+      else delete result.diagnostics;
       return result;
     }
     const problem = (messageText: string): TransformResult => ({
@@ -111,7 +132,7 @@ function transformFile(project: Project, fileName: string | undefined, content: 
     if (file.endsWith(".mod")) return { text: "export {};\n", extension: ".ts" };
     if (/^\s*module\s/.test(blankComments(content))) {
       // If an fga.mod has an error, it isn't known which modules it lists.
-      if (project.modularModels.some((opened) => opened.modules.size === 0)) return { text: "export {};\n", extension: ".ts" };
+      if (project.modularModels.some((m) => m.modules.size === 0 && file.startsWith(path.dirname(m.file) + path.sep))) return { text: "export {};\n", extension: ".ts" };
       return problem(`This module isn't in any ${MOD_FILE} file that this project uses.`);
     }
   }

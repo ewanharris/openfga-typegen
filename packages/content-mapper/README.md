@@ -164,7 +164,7 @@ While a model has errors, everything it exports is `any`, so you only see the er
 
 ## Limits
 
-- If a module is in several `fga.mod` files, its names only link to one of them.
+- If a module is in several `fga.mod` files, its names only link to one of them. Use `modularModels` to choose which.
 - `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards. Only the `write` and
   `writeTuples` methods of the [typed client](#typed-client) check this.
 - Conditions, and types without relations, can't be renamed from the editor.

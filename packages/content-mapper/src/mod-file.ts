@@ -94,7 +94,7 @@ export function editModule(opened: OpenModularModel, file: string, content: stri
 
 export const watchedFiles = (opened: OpenModularModel): string[] => [opened.file, ...opened.modules.keys()];
 
-function combine(opened: OpenModularModel): Combined {
+export function combine(opened: OpenModularModel): Combined {
   if (opened.combined) return opened.combined;
   const paths = new Map<string, string>(); // name -> path
   const model = combineModules(opened.content ?? "", (name) => {
