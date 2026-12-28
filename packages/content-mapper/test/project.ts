@@ -35,6 +35,7 @@ export function openProject(t: TestContext, files: Record<string, string>, optio
   };
   const packageJson = JSON.stringify({ type: "module" });
   for (const [file, text] of Object.entries({ "package.json": packageJson, "tsconfig.json": JSON.stringify(tsconfig), ...files })) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), text);
   }
 

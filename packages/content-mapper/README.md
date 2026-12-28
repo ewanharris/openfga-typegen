@@ -59,6 +59,27 @@ VS Code runs them in trusted workspaces, once you allow it.
 The first six are also exported by themselves: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRelationTuple`,
 `FgaTypeRelation` and `FgaCondition`.
 
+## Modular models
+
+For a [modular model](https://openfga.dev/docs/modeling/modular-models), import its `fga.mod` instead of an `.fga` file:
+
+```ts
+import type { FgaModel } from "./model/fga.mod";
+```
+
+It exports the same types as an `.fga` file, for all modules together. Each error is reported in the module that causes it.
+In the editor, save a module to update the types in other files.
+
+The mapper finds every `fga.mod` in the folder of `tsconfig.json`, except in `node_modules` and hidden folders. After you
+create one, restart `tsc --watch` or the TypeScript server of your editor. If yours is somewhere else, such as in another
+package of a monorepo, list all the ones you import. Paths are relative to `tsconfig.json`:
+
+```jsonc
+"contentMappers": [
+  { "package": "@awam/openfga-content-mapper", "options": { "modularModels": ["../authz/fga.mod"] } }
+]
+```
+
 ## Typed client
 
 `TypedClient` gives the `OpenFgaClient` of [`@openfga/sdk`](https://www.npmjs.com/package/@openfga/sdk) the types of
@@ -104,26 +125,29 @@ rel.document.viewer; // "viewer"
 In the editor, go to definition, find references and rename then work between your TypeScript and the `.fga` file.
 Hover shows the relation's definition.
 
-`rel` is a runtime value, and `tsc` doesn't emit JavaScript for `.fga` files, so something else has to load them:
+`rel` is a runtime value, and `tsc` doesn't emit JavaScript for `.fga` and `fga.mod` files, so something else has to
+load them:
 
 | Runtime | Setup |
 | --- | --- |
 | esbuild | `import openfga from "@awam/openfga-content-mapper/esbuild"` and add `plugins: [openfga()]` |
 | Vite or Rollup | `import openfga from "@awam/openfga-content-mapper/vite"` and add `plugins: [openfga()]` |
-| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` file where the import points |
+| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` or `fga.mod` file, and any modules, where the import points |
 
 Without `constants`, use `import type`, because there is nothing to import at runtime.
 
 If `tsc` emits your JavaScript, you can write the module yourself instead of using a loader. Set
 `"outputExtensions": { ".fga": ".js" }` on the mapper's entry in `tsconfig.json`, turn on
 `rewriteRelativeImportExtensions`, and write the result of `transformToJS(source)` from `@awam/openfga-content-mapper` to
-`model.js` in the output folder.
+`model.js` in the output folder. For a modular model, add `".mod": ".js"`, and write the result of
+`transformModFileToJS("model/fga.mod")` to `fga.js`.
 
 ## Options
 
 | Option | Default | |
 | --- | --- | --- |
 | `constants` | `false` | Export `rel` and the `FgaRelations` type |
+| `modularModels` | | Paths of the [`fga.mod` files](#modular-models) that you import, instead of searching for them |
 | `mappings` | `true` | Link names in TypeScript to their definitions in the `.fga` file |
 
 ## Errors
@@ -140,7 +164,7 @@ While a model has errors, everything it exports is `any`, so you only see the er
 
 ## Limits
 
-- Models have to be in a single file. Modular models (`fga.mod`) aren't supported.
+- If a module is in several `fga.mod` files, its names only link to one of them. Use `modularModels` to choose which.
 - `"user:*"` is accepted wherever `"user:anne"` is, even if the relation doesn't allow wildcards. Only the `write` and
   `writeTuples` methods of the [typed client](#typed-client) check this.
 - Conditions, and types without relations, can't be renamed from the editor.
@@ -151,4 +175,5 @@ While a model has errors, everything it exports is `any`, so you only see the er
 - Names that every JavaScript object has, such as `constructor`, can't be used for relations, or for types that have relations.
 - Plain strings such as `"viewer"` are type-checked, but don't link to the `.fga` file. In tuples that you write or
   delete, go to definition works on the word `relation` in `relation: "viewer"` instead. If several types have that
-  relation, it can offer all of them. Use the constants for links everywhere.
+  relation, it can offer all of them. This doesn't work with [modular models](#modular-models). Use the constants for
+  links everywhere.

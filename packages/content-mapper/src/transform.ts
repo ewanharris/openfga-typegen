@@ -1,7 +1,9 @@
 // Core of the content mapper: .fga text -> { text, extension, mappings, diagnostics }.
 // Pure (no I/O), so it can be unit tested without TypeScript.
 
-import { transformer, errors } from "@openfga/syntax-transformer";
+import { transformer } from "@openfga/syntax-transformer";
+import { DiagnosticCode, toDiagnostics } from "./diagnostics.ts";
+import type { Diagnostic } from "./diagnostics.ts";
 import { errorMessage, from } from "./ir.ts";
 import type { Model } from "./ir.ts";
 import { generate, defaultHeader } from "./typescript.ts";
@@ -12,32 +14,15 @@ import { locateDefinitions } from "./locate.ts";
 import type { Definitions, Span } from "./locate.ts";
 import { validate } from "./validate.ts";
 
-// Mapper-authored diagnostic codes. TS prefixes them with the diagnosticSource
-// ("openfga"), e.g. "openfga1001".
-export const DiagnosticCode = {
-  Syntax: 1001,
-  Validation: 1002,
-  Generate: 1003,
-  Internal: 1099,
-} as const;
-
 // SpanMapKind / SpanMapFeature from contentmapper.schema.json
 const SpanKindVerbatim = 0;
 const SpanKindAtom = 1;
-const SpanKindAlias = 2;
+export const SpanKindAlias = 2;
 const SpanFeatureDefinition = 8;
 
 // Parts of the `constants` output whose names map back to the .fga file.
 // Several parts may map to the same original span.
 const CONSTANT_SECTIONS = ["FgaRelations", "rel", "refs"];
-
-/** A problem in the `.fga` source. Offsets are UTF-16 code units. */
-export interface Diagnostic {
-  messageText: string;
-  start: number;
-  length: number;
-  code: number;
-}
 
 /** Links a span of the generated TypeScript to a span of the `.fga` source. */
 export type SpanMapSegment = [
@@ -90,7 +75,6 @@ export const rel: any = {};
  * as `diagnostics`, not thrown.
  */
 export function transform(content: string, opts: TransformOptions = {}): TransformResult {
-  const lines = lineStarts(content);
   const diagnostics: Diagnostic[] = [];
 
   // 1. Syntax + semantic validation. validate throws DSLSyntaxError or
@@ -99,7 +83,7 @@ export function transform(content: string, opts: TransformOptions = {}): Transfo
   try {
     validate(content);
   } catch (err) {
-    diagnostics.push(...toDiagnostics(err, content, lines));
+    diagnostics.push(...toDiagnostics(err, content));
   }
   if (diagnostics.length > 0) {
     return { text: fallback(opts), extension: ".ts", diagnostics };
@@ -112,7 +96,7 @@ export function transform(content: string, opts: TransformOptions = {}): Transfo
     ir = from(transformer.transformDSLToJSONObject(content));
     generated = generate(ir, { header: defaultHeader(baseName(opts.fileName)) });
   } catch (err) {
-    const d = toDiagnostics(err, content, lines);
+    const d = toDiagnostics(err, content);
     return {
       text: fallback(opts),
       extension: ".ts",
@@ -140,7 +124,7 @@ export function transform(content: string, opts: TransformOptions = {}): Transfo
   return result;
 }
 
-const fallback = (opts: TransformOptions) => (opts.constants ? FALLBACK + FALLBACK_CONSTANTS : FALLBACK);
+export const fallback = (opts: TransformOptions) => (opts.constants ? FALLBACK + FALLBACK_CONSTANTS : FALLBACK);
 
 /**
  * Turn the text of an `.fga` model into a JavaScript module that exports the
@@ -149,49 +133,6 @@ const fallback = (opts: TransformOptions) => (opts.constants ? FALLBACK + FALLBA
 export function transformToJS(content: string): string {
   validate(content);
   return generateConstantsJS(from(transformer.transformDSLToJSONObject(content)));
-}
-
-// ---------------------------------------------------------------------------
-// Diagnostics
-
-/** The offset of the start of each line. */
-function lineStarts(text: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 10 /* \n */) starts.push(i + 1);
-  }
-  return starts;
-}
-
-function offsetOf(lines: number[], content: string, line: number, column = 0): number {
-  if (line < 0) return 0;
-  if (line >= lines.length) return content.length;
-  const lineEnd = line + 1 < lines.length ? lines[line + 1]! - 1 : content.length;
-  return Math.min(lines[line]! + Math.max(column, 0), lineEnd);
-}
-
-/**
- * Convert syntax-transformer errors into content-mapper diagnostics
- * (UTF-16 offsets in the original file). Antlr columns are code-unit
- * based for BMP text, so this is exact for ASCII models.
- */
-function toDiagnostics(err: unknown, content: string, lines: number[]): Diagnostic[] {
-  const list: unknown[] = err instanceof errors.BaseMultiError ? err.errors : [err];
-  const code =
-    err instanceof errors.DSLSyntaxError
-      ? DiagnosticCode.Syntax
-      : err instanceof errors.ModelValidationError
-        ? DiagnosticCode.Validation
-        : DiagnosticCode.Internal;
-
-  return list.map((e) => {
-    const messageText = e instanceof errors.BaseError ? e.msg : errorMessage(e);
-    if (!(e instanceof errors.BaseError) || !e.line) return { messageText, start: 0, length: 0, code };
-    const start = offsetOf(lines, content, e.line.start, e.column?.start);
-    let end = offsetOf(lines, content, e.line.end ?? e.line.start, e.column?.end ?? e.column?.start);
-    if (end < start) end = start;
-    return { messageText, start, length: end - start, code };
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +197,7 @@ function buildMappings(anchors: Anchor[], defs: Definitions): SpanMapSegment[] {
  * CONSTANT_SECTIONS). Verbatim (kind 0) is used where the virtual text is identical
  * to the original; the FgaModel <-> `model` alias stays kind 2.
  */
-function buildConstantMappings(anchors: (Anchor | ConstantAnchor)[], defs: Definitions): SpanMapSegment[] {
+export function buildConstantMappings(anchors: (Anchor | ConstantAnchor)[], defs: Definitions): SpanMapSegment[] {
   const segs: SpanMapSegment[] = [];
   const used = new Set<string>();
   for (const a of anchors) {
@@ -290,7 +231,7 @@ function buildConstantMappings(anchors: (Anchor | ConstantAnchor)[], defs: Defin
   return segs;
 }
 
-function baseName(fileName: string | undefined): string | undefined {
+export function baseName(fileName: string | undefined): string | undefined {
   if (!fileName) return undefined;
   const i = Math.max(fileName.lastIndexOf("/"), fileName.lastIndexOf("\\"));
   return fileName.slice(i + 1);
