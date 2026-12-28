@@ -1,5 +1,5 @@
-// A small client for `tsc --lsp`, for renames: TypeScript's API (see
-// project.ts) covers the rest, but has no rename.
+// A small client for `tsc --lsp`, for renames and for go to definition as the
+// editor does it: TypeScript's API (see project.ts) covers the rest.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +17,10 @@ interface Position {
   line: number;
   character: number;
 }
+interface Location {
+  uri: string;
+  range: { start: Position; end: Position };
+}
 interface TextEdit {
   range: { start: Position; end: Position };
   newText: string;
@@ -32,6 +36,9 @@ export async function openProject(files: Files, options: object = {}) {
   const link = path.join(dir, "node_modules", name);
   mkdirSync(path.dirname(link), { recursive: true });
   symlinkSync(packageDir, link, "junction");
+  const sdk = "node_modules/@openfga/sdk";
+  mkdirSync(path.dirname(path.join(dir, sdk)));
+  symlinkSync(path.join(packageDir, sdk), path.join(dir, sdk), "junction");
   const tsconfig = {
     compilerOptions: { module: "nodenext", strict: true, noEmit: true },
     contentMappers: [{ package: name, options: { constants: true, ...options } }],
@@ -132,6 +139,15 @@ export async function openProject(files: Files, options: object = {}) {
         }
       }
       return result;
+    },
+    /** `file:line text` of each definition of the symbol at the cursor. */
+    async definitions(file: string, marked: string): Promise<string[]> {
+      const result = await request<Location | Location[] | null>("textDocument/definition", at(file, marked));
+      const found = [result ?? []].flat().map(({ uri, range: { start, end } }) => {
+        const name = fileOf(uri);
+        return `${name}:${start.line + 1} ${files[name]!.split("\n")[start.line]!.slice(start.character, end.character)}`;
+      });
+      return found.sort();
     },
     async close() {
       await request("shutdown").catch(() => {});
