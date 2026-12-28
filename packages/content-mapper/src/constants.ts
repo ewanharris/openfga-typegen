@@ -25,119 +25,201 @@ type LinkedRelation = { type: string; relation: string };
 
 const tsIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+/** Builds the text, and remembers where names were written. */
+class Writer {
+  text = "";
+  anchors: ConstantAnchor[] = [];
+  base: number;
+
+  /** @param base offset where this text will be appended */
+  constructor(base = 0) {
+    this.base = base;
+  }
+  key(name: string, anchor: ConstantName) {
+    // Anchor the bare identifier (inside the quotes if it has to be quoted),
+    // so the virtual text equals the original name.
+    const quoted = !tsIdentifier.test(name);
+    this.anchors.push({ ...anchor, start: this.base + this.text.length + (quoted ? 1 : 0), length: name.length });
+    this.text += quoted ? JSON.stringify(name) : name;
+  }
+  doc(indent: string, line: string | undefined) {
+    if (!line) return;
+    this.text += `${indent}/** \`${line.replaceAll("*/", "*\\/")}\` */\n`;
+  }
+}
+
+/** Relations of several types that are renamed together, and the interface they share. */
+export interface LinkedGroup {
+  base: string;
+  relations: LinkedRelation[];
+}
+
+/**
+ * With `define parent: [a, b]`, the `viewer` in `viewer from parent` is both
+ * a#viewer and b#viewer. Renaming only one of them would silently drop access
+ * through the other. So both types get an interface that inherits `viewer`
+ * from a shared base: TS renames an inherited property together with its base
+ * and every other override.
+ */
+export function linkRelations(m: Model, refs: Ref[]): LinkedGroup[] {
+  return linkedRelations(refs.map((r) => resolveRef(m, r))).map((relations, i) => ({
+    base: `FgaLinkedRelation${i + 1}`,
+    relations,
+  }));
+}
+
+function linkedBases(linked: LinkedGroup[], modifier = ""): string {
+  if (linked.length === 0) return "";
+  let text = "\n// Relations that one `x from y` reaches on several types. They are renamed together.\n";
+  for (const { base, relations } of linked) {
+    const relation = JSON.stringify(relations[0]!.relation);
+    text += `${modifier}interface ${base} { readonly ${relation}: ${relation} }\n`;
+  }
+  return text;
+}
+
+/** The interface `name`, with the relation names of each type. */
+function writeRelations(w: Writer, name: string, types: Type[], defs: Definitions, linked: LinkedGroup[]): void {
+  const relationProperties = (t: Type, indent: string) => {
+    for (const r of t.relations) {
+      w.doc(indent, defs.relations.get(`${t.name}#${r.name}`)?.line);
+      w.text += `${indent}readonly `;
+      w.key(r.name, { kind: "relation", type: t.name, relation: r.name, section: "FgaRelations" });
+      w.text += `: ${JSON.stringify(r.name)};\n`;
+    }
+  };
+
+  const bases = new Map<string, string[]>(); // type -> names of the bases it extends
+  for (const t of types) {
+    const extended = linked.filter((group) =>
+      group.relations.some(({ type, relation }) => type === t.name && t.relations.some((r) => r.name === relation)),
+    );
+    if (extended.length > 0) bases.set(t.name, extended.map((group) => group.base));
+  }
+  for (const t of types) {
+    const extended = bases.get(t.name);
+    if (!extended) continue;
+    w.text += `interface ${interfaceName(t.name)} extends ${extended.join(", ")} {\n`;
+    relationProperties(t, "  ");
+    w.text += "}\n";
+  }
+
+  w.text += "\n// Relation names as runtime constants: rel.<type>.<relation> === \"<relation>\".\n";
+  w.text += `export interface ${name} {\n`;
+  for (const t of types) {
+    w.doc("  ", defs.types.get(t.name)?.line);
+    w.text += "  readonly ";
+    w.key(t.name, { kind: "type", type: t.name, section: "FgaRelations" });
+    if (bases.has(t.name)) {
+      // The mapped type turns the interface into a plain object type, which
+      // stays assignable to Record<string, string> and is expanded in hovers.
+      const name = interfaceName(t.name);
+      w.text += `: { [K in keyof ${name}]: ${name}[K] };\n`;
+      continue;
+    }
+    w.text += ": {\n";
+    relationProperties(t, "    ");
+    w.text += "  };\n";
+  }
+  w.text += "}\n";
+}
+
+/**
+ * References to types/relations *inside* the model (`or editor`,
+ * `viewer from parent`, `[group#member]`), as indexed-access types mapped
+ * back to those tokens, so references/rename from TS also cover them.
+ */
+function writeReferences(w: Writer, m: Model, refs: Ref[]): void {
+  const targets = refs.flatMap((r) => resolveRef(m, r));
+  if (targets.length === 0) return;
+  w.text += "\n// Type and relation references inside the model (for find-references / rename).\n";
+  w.text += "export type FgaModelReferences = [\n";
+  for (const r of targets) {
+    w.text += "  FgaRelations[";
+    const tStart = w.base + w.text.length + 1;
+    w.text += JSON.stringify(r.type);
+    if (r.relation === undefined) {
+      w.anchors.push({ kind: "ref", start: tStart, length: r.type.length, target: r.at, section: "refs" });
+    } else {
+      w.text += "][";
+      w.anchors.push({ kind: "ref", start: w.base + w.text.length + 1, length: r.relation.length, target: r.at, section: "refs" });
+      w.text += JSON.stringify(r.relation);
+    }
+    w.text += "],\n";
+  }
+  w.text += "];\n";
+}
+
 /**
  * @param defs used for JSDoc text and in-model references
  * @param base offset where this text will be appended
  */
 export function generateConstants(m: Model, defs: Definitions, base: number): { text: string; anchors: ConstantAnchor[] } {
-  let text = "";
-  const anchors: ConstantAnchor[] = [];
-  const key = (name: string, anchor: ConstantName) => {
-    // Anchor the bare identifier (inside the quotes if it has to be quoted),
-    // so the virtual text equals the original name.
-    const quoted = !tsIdentifier.test(name);
-    anchors.push({ ...anchor, start: base + text.length + (quoted ? 1 : 0), length: name.length });
-    text += quoted ? JSON.stringify(name) : name;
-  };
-  const doc = (indent: string, line: string | undefined) => {
-    if (!line) return;
-    text += `${indent}/** \`${line.replaceAll("*/", "*\\/")}\` */\n`;
-  };
-
+  const w = new Writer(base);
   const types = m.types.filter((t) => t.relations.length > 0);
+  const linked = linkRelations(m, defs.refs);
+  w.text += linkedBases(linked);
+  writeRelations(w, "FgaRelations", types, defs, linked);
 
-  const relationProperties = (t: Type, indent: string) => {
+  w.text += "\nexport const rel: FgaRelations = {\n";
+  for (const t of types) {
+    w.doc("  ", defs.types.get(t.name)?.line);
+    w.text += "  ";
+    w.key(t.name, { kind: "type", type: t.name, section: "rel" });
+    w.text += ": {\n";
     for (const r of t.relations) {
-      doc(indent, defs.relations.get(`${t.name}#${r.name}`)?.line);
-      text += `${indent}readonly `;
-      key(r.name, { kind: "relation", type: t.name, relation: r.name, section: "FgaRelations" });
-      text += `: ${JSON.stringify(r.name)};\n`;
+      w.doc("    ", defs.relations.get(`${t.name}#${r.name}`)?.line);
+      w.text += "    ";
+      w.key(r.name, { kind: "relation", type: t.name, relation: r.name, section: "rel" });
+      w.text += `: ${JSON.stringify(r.name)},\n`;
     }
-  };
-
-  const refs = defs.refs.map((r) => resolveRef(m, r));
-
-  // With `define parent: [a, b]`, the `viewer` in `viewer from parent` is both
-  // a#viewer and b#viewer. Renaming only one of them would silently drop access
-  // through the other. So both types get an interface that inherits `viewer`
-  // from a shared base: TS renames an inherited property together with its base
-  // and every other override.
-  const linked = linkedRelations(refs);
-  const bases = new Map<string, string[]>(); // type -> names of the bases it extends
-  if (linked.length > 0) text += "\n// Relations that one `x from y` reaches on several types. They are renamed together.\n";
-  linked.forEach((group, i) => {
-    const base = `FgaLinkedRelation${i + 1}`;
-    const relation = JSON.stringify(group[0]!.relation);
-    text += `interface ${base} { readonly ${relation}: ${relation} }\n`;
-    for (const { type } of group) bases.set(type, [...(bases.get(type) ?? []), base]);
-  });
-  for (const t of types) {
-    const extended = bases.get(t.name);
-    if (!extended) continue;
-    text += `interface ${interfaceName(t.name)} extends ${extended.join(", ")} {\n`;
-    relationProperties(t, "  ");
-    text += "}\n";
+    w.text += "  },\n";
   }
+  w.text += "};\n";
 
-  text += "\n// Relation names as runtime constants: rel.<type>.<relation> === \"<relation>\".\n";
-  text += "export interface FgaRelations {\n";
-  for (const t of types) {
-    doc("  ", defs.types.get(t.name)?.line);
-    text += "  readonly ";
-    key(t.name, { kind: "type", type: t.name, section: "FgaRelations" });
-    if (bases.has(t.name)) {
-      // The mapped type turns the interface into a plain object type, which
-      // stays assignable to Record<string, string> and is expanded in hovers.
-      const name = interfaceName(t.name);
-      text += `: { [K in keyof ${name}]: ${name}[K] };\n`;
-      continue;
-    }
-    text += ": {\n";
-    relationProperties(t, "    ");
-    text += "  };\n";
+  writeReferences(w, m, defs.refs);
+  return { text: w.text, anchors: w.anchors };
+}
+
+/**
+ * The constants of a modular model, for `fga.mod`. The names are declared in
+ * the modules (see generateModule), because mappings can't point to other files.
+ * @param imports the import path of each module
+ */
+export function generateModularConstants(linked: LinkedGroup[], imports: string[]): string {
+  const names = imports.map((_, i) => `FgaModule${i + 1}`);
+  return (
+    linkedBases(linked, "export ") +
+    "\n" +
+    imports.map((path, i) => `import type { FgaModuleRelations as ${names[i]} } from ${JSON.stringify(path)};\n`).join("") +
+    `export type FgaRelations = ${names.join(" & ") || "{}"};\n` +
+    "export declare const rel: FgaRelations;\n"
+  );
+}
+
+/**
+ * The names that one module of a modular model defines and refers to.
+ * @param m the whole model
+ * @param modFile the import path of `fga.mod`
+ */
+export function generateModule(m: Model, defs: Definitions, linked: LinkedGroup[], modFile: string): { text: string; anchors: ConstantAnchor[] } {
+  const w = new Writer();
+  const types = m.types
+    .filter((t) => t.relations.length > 0 && defs.types.has(t.name))
+    .map((t) => ({ ...t, relations: t.relations.filter((r) => defs.relations.has(`${t.name}#${r.name}`)) }));
+  const imported = ["FgaRelations", ...linked.map((group) => group.base)];
+  w.text += `import type { ${imported.join(", ")} } from ${JSON.stringify(modFile)};\n`;
+  writeRelations(w, "FgaModuleRelations", types, defs, linked);
+  writeReferences(w, m, defs.refs);
+
+  // TypeScript 7.1.2 only searches a file for a name if the file has it outside
+  // of indexed access types. So that it finds the references above to names from
+  // other modules, declare something else with the same names.
+  const names = new Set(defs.refs.flatMap((r) => resolveRef(m, r)).map((r) => r.relation ?? r.type));
+  if (names.size > 0) {
+    w.text += `\nexport interface FgaReferencedNames {\n${[...names].map((n) => `  ${JSON.stringify(n)}: never;\n`).join("")}}\n`;
   }
-  text += "}\n\n";
-
-  text += "export const rel: FgaRelations = {\n";
-  for (const t of types) {
-    doc("  ", defs.types.get(t.name)?.line);
-    text += "  ";
-    key(t.name, { kind: "type", type: t.name, section: "rel" });
-    text += ": {\n";
-    for (const r of t.relations) {
-      doc("    ", defs.relations.get(`${t.name}#${r.name}`)?.line);
-      text += "    ";
-      key(r.name, { kind: "relation", type: t.name, relation: r.name, section: "rel" });
-      text += `: ${JSON.stringify(r.name)},\n`;
-    }
-    text += "  },\n";
-  }
-  text += "};\n";
-
-  // References to types/relations *inside* the model (`or editor`,
-  // `viewer from parent`, `[group#member]`), as indexed-access types mapped
-  // back to those tokens, so references/rename from TS also cover them.
-  const targets = refs.flat();
-  if (targets.length > 0) {
-    text += "\n// Type and relation references inside the model (for find-references / rename).\n";
-    text += "export type FgaModelReferences = [\n";
-    for (const r of targets) {
-      text += "  FgaRelations[";
-      const tStart = base + text.length + 1;
-      text += JSON.stringify(r.type);
-      if (r.relation === undefined) {
-        anchors.push({ kind: "ref", start: tStart, length: r.type.length, target: r.at, section: "refs" });
-      } else {
-        text += "][";
-        anchors.push({ kind: "ref", start: base + text.length + 1, length: r.relation.length, target: r.at, section: "refs" });
-        text += JSON.stringify(r.relation);
-      }
-      text += "],\n";
-    }
-    text += "];\n";
-  }
-
-  return { text, anchors };
+  return { text: w.text, anchors: w.anchors };
 }
 
 /** Escapes the characters a type name can have but an identifier can't, such as `-` and `.`. */
