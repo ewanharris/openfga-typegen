@@ -1,6 +1,6 @@
 {
   "name": "@awam/openfga-content-mapper",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TypeScript content mapper that gives you types for OpenFGA .fga models",
   "homepage": "https://github.com/ewanharris/openfga-typegen/tree/main/packages/content-mapper#readme",
   "bugs": {
