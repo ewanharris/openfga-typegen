@@ -6,8 +6,8 @@ import type { Files, LspProject } from "./lsp.ts";
 import { openProject as openInApi } from "./project.ts";
 import { transform } from "../src/index.ts";
 
-async function withProject(files: Files, run: (project: LspProject) => Promise<void>) {
-  const project = await openProject(files);
+async function withProject(files: Files, run: (project: LspProject) => Promise<void>, options?: object) {
+  const project = await openProject(files, options);
   try {
     await run(project);
   } finally {
@@ -149,4 +149,37 @@ export const b: FgaWriteTuple = { object: "doc:1", relation: "viewer", user: "us
     const renamed = await project.rename("usage.ts", 'rel|ation: "editor"', "renamed").catch(() => files);
     assert.equal(renamed["model.fga"], files["model.fga"]);
   });
+});
+
+test("go to definition on a `relation` key works in the typed client", { timeout: 60_000 }, async () => {
+  const files = {
+    "model.fga": `model
+  schema 1.1
+type user
+type doc
+  relations
+    define written: [user]
+    define listed: [user]
+    define removed: [user]
+    define deleted: [user]
+`,
+    "usage.ts": `import type { TypedClient } from "@awam/openfga-content-mapper/client";
+import type { FgaModel } from "./model.fga";
+declare const fga: TypedClient<FgaModel>;
+fga.write({
+  writes: [{ object: "doc:1", relation: "written", user: "user:anne" }],
+  deletes: [{ object: "doc:1", relation: "removed", user: "user:anne" }],
+});
+fga.writeTuples([{ object: "doc:1", relation: "listed", user: "user:anne" }]);
+fga.deleteTuples([{ object: "doc:1", relation: "deleted", user: "user:anne" }]);
+`,
+  };
+  for (const constants of [false, true]) {
+    await withProject(files, async (project) => {
+      assert.deepEqual(await project.definitions("usage.ts", 'rel|ation: "written"'), ["model.fga:6 written"]);
+      assert.deepEqual(await project.definitions("usage.ts", 'rel|ation: "listed"'), ["model.fga:7 listed"]);
+      assert.deepEqual(await project.definitions("usage.ts", 'rel|ation: "removed"'), ["model.fga:8 removed"]);
+      assert.deepEqual(await project.definitions("usage.ts", 'rel|ation: "deleted"'), ["model.fga:9 deleted"]);
+    }, { constants });
+  }
 });

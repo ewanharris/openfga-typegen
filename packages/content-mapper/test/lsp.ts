@@ -30,15 +30,18 @@ interface WorkspaceEdit {
   documentChanges?: { textDocument: { uri: string }; edits: TextEdit[] }[];
 }
 
-export async function openProject(files: Files) {
+export async function openProject(files: Files, options: object = { constants: true }) {
   const { name }: { name: string } = JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf8"));
   const dir = mkdtempSync(path.join(tmpdir(), "fga-lsp-"));
   const link = path.join(dir, "node_modules", name);
   mkdirSync(path.dirname(link), { recursive: true });
   symlinkSync(packageDir, link, "junction");
+  const sdk = "node_modules/@openfga/sdk";
+  mkdirSync(path.dirname(path.join(dir, sdk)));
+  symlinkSync(path.join(packageDir, sdk), path.join(dir, sdk), "junction");
   const tsconfig = {
     compilerOptions: { module: "nodenext", strict: true, noEmit: true },
-    contentMappers: [{ package: name, options: { constants: true } }],
+    contentMappers: [{ package: name, options }],
     include: ["*.ts"],
   };
   writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify(tsconfig));
