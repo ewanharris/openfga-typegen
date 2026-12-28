@@ -16,8 +16,7 @@ import openfgaVite from "../src/vite.ts";
 import { openProject as openInEditor } from "./lsp.ts";
 import { openProject } from "./project.ts";
 
-const options = { modularModels: ["./model/fga.mod"] };
-const withConstants = { ...options, constants: true };
+const withConstants = { constants: true };
 
 const modFile = (...modules: string[]) => `schema: "1.2"\ncontents:\n${modules.map((m) => `  - ${m}\n`).join("")}`;
 
@@ -91,7 +90,7 @@ test("types cover every module", (t) => {
 export const type: FgaModel["type"][] = ["user", "org", "page", "project", "pages"];
 export const tuple: FgaWriteTuple = { object: "org:acme", relation: "viewer", user: "user:anne" };
 `;
-  const errors = openProject(t, { ...model(), "usage.ts": wrong }, options, strict).errors();
+  const errors = openProject(t, { ...model(), "usage.ts": wrong }, {}, strict).errors();
   assert.equal(errors.length, 2);
   assert.match(errors[0]!, /^usage\.ts:2:.* Type '"pages"' is not assignable/);
   assert.match(errors[1]!, /^usage\.ts:3:.*TS2322/);
@@ -141,7 +140,8 @@ test("errors are shown in the module that has them, and don't affect files that 
 
 test("problems with the modularModels option", (t) => {
   const files = { ...model(), "usage.ts": usage };
-  assert.deepEqual(openProject(t, files, { constants: true }).errors().slice(0, 1), [
+  assert.deepEqual(openProject(t, files, { ...withConstants, modularModels: ["./model/fga.mod"] }).errors(), []);
+  assert.deepEqual(openProject(t, files, { ...withConstants, modularModels: [] }).errors().slice(0, 1), [
     'fga.mod:1:1 openfga1002 Add this file to the options of the openfga content mapper in tsconfig.json: "modularModels": ["./model/fga.mod"].',
   ]);
   const optionErrors = (modularModels: unknown) =>
@@ -160,7 +160,7 @@ test("a module can be part of several models", (t) => {
     "fga.mod": modFile("a/core.fga"),
     "usage.ts": 'import { rel } from "./fga.mod";\nrel.doc.viewer;\nrel.doc.editor;\nimport "./a/fga.mod";\n',
   };
-  const errors = openProject(t, files, { constants: true, modularModels: ["a/fga.mod", "fga.mod"] }).errors();
+  const errors = openProject(t, files, withConstants).errors();
   assert.equal(errors.length, 2);
   assert.match(errors[0]!, /^ext\.fga:2:13 openfga1002 extended type team does not exist/);
   assert.match(errors[1]!, /^usage\.ts:3:9 TS2339/);
@@ -170,7 +170,7 @@ test("a byte order mark in a module is ignored", (t) => {
   const files = model();
   files["model/core.fga"] = `\uFEFF${files["model/core.fga"]}`;
   const wrong = 'import type { FgaType } from "./model/fga.mod";\nexport const t: FgaType = "nope";\n';
-  assert.match(openProject(t, { ...files, "usage.ts": wrong }, options).errors()[0]!, /^usage\.ts:2:14 TS2322/);
+  assert.match(openProject(t, { ...files, "usage.ts": wrong }).errors()[0]!, /^usage\.ts:2:14 TS2322/);
 });
 
 test("other .mod files in the project are ignored", (t) => {

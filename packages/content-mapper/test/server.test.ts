@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,12 +77,16 @@ test("modular models: the config identity follows the modules, and unsaved text 
   writeFileSync(file("fga.mod"), mod);
   writeFileSync(file("core.fga"), "module core\ntype user\n");
   writeFileSync(file("docs.fga"), "module docs\ntype doc\n");
+  for (const skipped of ["node_modules", ".git"]) {
+    mkdirSync(file(skipped));
+    writeFileSync(file(`${skipped}/fga.mod`), mod);
+  }
 
   const c = client();
   t.after(() => c.proc.kill());
   await c.request("initialize", { positionEncodings: ["utf-16"] });
   const open = (projectHandle: string) =>
-    c.request("openProject", { projectHandle, configFileName: file("tsconfig.json"), options: { modularModels: ["fga.mod"] }, compilerOptions: {} });
+    c.request("openProject", { projectHandle, configFileName: file("tsconfig.json"), compilerOptions: {} });
   const transform = (projectHandle: string, name: string, content: string) =>
     c.request("transform", { projectHandle, fileName: file(name), content });
 
@@ -99,6 +103,9 @@ test("modular models: the config identity follows the modules, and unsaved text 
   writeFileSync(file("core.fga"), "module core\ntype user\ntype team\n");
   assert.notEqual((await open("c")).result.configIdentity, a.configIdentity);
   assert.match((await transform("c", "fga.mod", mod)).result.text, /FgaType = "team" \| "user"/);
+
+  mkdirSync(file("new"));
+  assert.match((await transform("c", "new/fga.mod", mod)).result.diagnostics[0].messageText, /^This file is new/);
 
   writeFileSync(file("fga.mod"), `${mod}  - docs.txt\n`);
   await open("d");

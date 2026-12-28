@@ -61,16 +61,7 @@ The first six are also exported by themselves: `FgaType`, `FgaUser`, `FgaWriteTu
 
 ## Modular models
 
-For a [modular model](https://openfga.dev/docs/modeling/modular-models), list its `fga.mod` in the `modularModels`
-option. Paths are relative to `tsconfig.json`.
-
-```jsonc
-"contentMappers": [
-  { "package": "@awam/openfga-content-mapper", "options": { "modularModels": ["./model/fga.mod"] } }
-]
-```
-
-Then import `fga.mod` instead of an `.fga` file:
+For a [modular model](https://openfga.dev/docs/modeling/modular-models), import its `fga.mod` instead of an `.fga` file:
 
 ```ts
 import type { FgaModel } from "./model/fga.mod";
@@ -78,6 +69,16 @@ import type { FgaModel } from "./model/fga.mod";
 
 It exports the same types as an `.fga` file, for all modules together. Each error is reported in the module that causes it.
 In the editor, save a module to update the types in other files.
+
+The mapper finds every `fga.mod` in the folder of `tsconfig.json`, except in `node_modules` and hidden folders. After you
+create one, restart `tsc --watch` or the TypeScript server of your editor. If yours is somewhere else, such as in another
+package of a monorepo, list all the ones you import. Paths are relative to `tsconfig.json`:
+
+```jsonc
+"contentMappers": [
+  { "package": "@awam/openfga-content-mapper", "options": { "modularModels": ["../authz/fga.mod"] } }
+]
+```
 
 ## Typed client
 
@@ -146,7 +147,7 @@ If `tsc` emits your JavaScript, you can write the module yourself instead of usi
 | Option | Default | |
 | --- | --- | --- |
 | `constants` | `false` | Export `rel` and the `FgaRelations` type |
-| `modularModels` | `[]` | Paths of the [`fga.mod` files](#modular-models) that you import |
+| `modularModels` | | Paths of the [`fga.mod` files](#modular-models) that you import, instead of searching for them |
 | `mappings` | `true` | Link names in TypeScript to their definitions in the `.fga` file |
 
 ## Errors

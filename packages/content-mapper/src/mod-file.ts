@@ -1,6 +1,7 @@
 // Reads the files of a modular model from disk.
 
-import { readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import path from "node:path";
 import { generateConstantsJS } from "./constants.ts";
 import type { Diagnostic } from "./diagnostics.ts";
@@ -35,6 +36,23 @@ export function findFile(file: string): string {
   } catch {
     return path.resolve(file);
   }
+}
+
+/** Every `fga.mod` in a directory, except in `node_modules`, hidden directories and symbolic links. */
+export function searchModFiles(dir: string): string[] {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .flatMap((entry) => {
+      const file = path.join(dir, entry.name);
+      if (!entry.isDirectory()) return entry.name === MOD_FILE ? [file] : [];
+      return entry.name === "node_modules" || entry.name.startsWith(".") ? [] : searchModFiles(file);
+    })
+    .sort();
 }
 
 function read(file: string): string | undefined {

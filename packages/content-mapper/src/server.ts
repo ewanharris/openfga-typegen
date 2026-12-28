@@ -12,7 +12,7 @@ import path from "node:path";
 import { DiagnosticCode } from "./diagnostics.ts";
 import { errorMessage } from "./ir.ts";
 import { blankComments } from "./locate.ts";
-import { editModFile, editModule, findFile, MOD_FILE, openModularModel, watchedFiles } from "./mod-file.ts";
+import { editModFile, editModule, findFile, MOD_FILE, openModularModel, searchModFiles, watchedFiles } from "./mod-file.ts";
 import type { OpenModularModel } from "./mod-file.ts";
 import { transformModFile, transformModule } from "./modular-transform.ts";
 import { transform } from "./transform.ts";
@@ -28,6 +28,8 @@ interface Project {
   /** The directory of tsconfig.json. */
   dir: string;
   modularModels: OpenModularModel[];
+  /** Whether `modularModels` comes from a search of `dir` instead of the option. */
+  searched: boolean;
 }
 const projects = new Map<string, Project>();
 
@@ -99,6 +101,9 @@ function transformFile(project: Project, fileName: string | undefined, content: 
     });
     if (path.basename(file) === MOD_FILE) {
       const relative = path.relative(findFile(project.dir), file).replaceAll(path.sep, "/");
+      if (project.searched && !relative.startsWith("../") && !path.isAbsolute(relative)) {
+        return problem(`This file is new, or in a directory that isn't searched. Restart TypeScript, or list the file in the 'modularModels' option.`);
+      }
       const entry = JSON.stringify(relative.startsWith("../") ? relative : `./${relative}`);
       return problem(`Add this file to the options of the openfga content mapper in tsconfig.json: "modularModels": [${entry}].`);
     }
@@ -107,7 +112,7 @@ function transformFile(project: Project, fileName: string | undefined, content: 
     if (/^\s*module\s/.test(blankComments(content))) {
       // If an fga.mod has an error, it isn't known which modules it lists.
       if (project.modularModels.some((opened) => opened.modules.size === 0)) return { text: "export {};\n", extension: ".ts" };
-      return problem(`This module isn't in any ${MOD_FILE} file that the 'modularModels' option lists.`);
+      return problem(`This module isn't in any ${MOD_FILE} file that this project uses.`);
     }
   }
   return transform(content, { fileName, ...project });
@@ -127,7 +132,7 @@ const handlers: Record<string, (params: Params) => unknown> = {
     const { projectHandle, configFileName, options } = params ?? {};
     if (typeof projectHandle !== "string") throw new RpcError(InvalidParams, "projectHandle is required");
     const dir = path.dirname(typeof configFileName === "string" && configFileName ? configFileName : path.resolve("tsconfig.json"));
-    const project: Project = { mappings: true, constants: false, dir, modularModels: [] };
+    const project: Project = { mappings: true, constants: false, dir, modularModels: [], searched: false };
     projects.set(projectHandle, project);
     log("openProject", projectHandle, configFileName, JSON.stringify(options));
 
@@ -148,6 +153,12 @@ const handlers: Record<string, (params: Params) => unknown> = {
           }
         }
       }
+    }
+    // TypeScript wants to know which files to watch before it sends any, so the
+    // imports aren't known yet. Without a tsconfig.json, `dir` could be any directory.
+    if (configFileName && !(options && Object.hasOwn(options, "modularModels"))) {
+      project.modularModels = searchModFiles(dir).map(openModularModel);
+      project.searched = true;
     }
     // The modules are the only thing outside the transformed file that its
     // output depends on. TypeScript opens the project again when one changes.
