@@ -1,5 +1,6 @@
 // Checks that every relation has an entry point, meaning that some tuple can
-// give a user that relation. `define viewer: viewer from parent` has none.
+// give a user that relation. `define viewer: viewer from parent` has none. Also
+// finds relations that are defined in terms of themselves.
 
 import type { TypeDefinition, Userset } from "@openfga/sdk";
 
@@ -32,6 +33,32 @@ export function findMissingEntryPoints(types: TypeDefinition[]): MissingEntryPoi
     relation: name,
     loop: !withoutLoop.has(key(type.type, name)),
   }));
+}
+
+/**
+ * The relations that are defined in terms of themselves, such as
+ * `define a: [user] or a`. OpenFGA rejects them even if they have an entry
+ * point, but the transformer doesn't. Going through tuples is fine, as in
+ * `viewer from parent` or `[group#member]`.
+ */
+export function findCycles(types: TypeDefinition[]): { type: string; relation: string }[] {
+  return types.flatMap(({ type, relations = {} }) => {
+    const targets = new Map(Object.entries(relations).map(([name, rewrite]) => [name, computedRelations(rewrite)]));
+    const inCycle = (relation: string) => {
+      const reached = new Set(targets.get(relation));
+      // A Set also goes through the items that are added on the way.
+      for (const name of reached) for (const next of targets.get(name) ?? []) reached.add(next);
+      return reached.has(relation);
+    };
+    return [...targets.keys()].filter(inCycle).map((relation) => ({ type, relation }));
+  });
+}
+
+/** The relations of the same type that a relation refers to directly. */
+function computedRelations(rewrite: Userset): string[] {
+  const { computedUserset, union } = rewrite;
+  if (computedUserset?.relation) return [computedUserset.relation];
+  return (union?.child ?? requiredParts(rewrite)).flatMap(computedRelations);
 }
 
 const key = (type: string, relation: string | undefined) => `${type}#${relation}`;

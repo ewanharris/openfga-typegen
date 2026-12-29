@@ -61,6 +61,22 @@ type folder
   ]);
 });
 
+test("rejects relations that are defined in terms of themselves, like OpenFGA", () => {
+  const got = problems(`model
+  schema 1.1
+type user
+type folder
+  relations
+    define parent: [folder]
+    define a: [user] or a
+    define b: [user] and (c or a)
+    define c: [user] but not b
+    define leads_to_loop: c
+    define viewer: [user, folder#viewer] or viewer from parent
+`);
+  assert.deepEqual(got, ["a", "b", "c"].map((name) => [`the relation \`${name}\` can't be defined in terms of itself.`, name]));
+});
+
 test("reports undefined names that every JavaScript object has", () => {
   const got = problems(`model
   schema 1.1

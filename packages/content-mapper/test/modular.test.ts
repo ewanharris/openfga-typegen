@@ -239,6 +239,7 @@ test("validation errors point at the right name in the right module", () => {
   ]);
   check("x: [user with no]", "`no` is not a defined condition in the model. [no]");
   check("x: x from parent", "`x` is an impossible relation for `group` (no entrypoint). [x]");
+  check("x: [user] or x", "the relation `x` can't be defined in terms of itself. [x]");
   check("x: [user, constructor]", "`constructor` is not a valid type. [constructor]");
   check("x: [user]", "`spare` condition is not used in the model. [spare]", condition("spare"));
 });

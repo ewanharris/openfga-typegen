@@ -1,5 +1,5 @@
 import { errors, transformer, validator } from "@openfga/syntax-transformer";
-import { findMissingEntryPoints } from "./entry-points.ts";
+import { findCycles, findMissingEntryPoints } from "./entry-points.ts";
 import type { ModelJSON } from "./ir.ts";
 import { findTypeWithRelations, locateDefinitions } from "./locate.ts";
 import type { Definitions, Span } from "./locate.ts";
@@ -60,13 +60,19 @@ function errorAt(content: string, at: Span, msg: string): errors.ModelValidation
   });
 }
 
-/** Relations that nobody can have. */
+/** Relations that nobody can have, or if there are none, relations that are defined in terms of themselves. */
 export function impossibleRelations(model: ModelJSON): { type: string; relation: string; msg: string }[] {
   const types = model.type_definitions ?? [];
-  return findMissingEntryPoints(types).map(({ type, relation, loop }) => ({
+  const missing = findMissingEntryPoints(types).map(({ type, relation, loop }) => ({
     type,
     relation,
     msg: `\`${relation}\` is an impossible relation for \`${type}\` (${loop ? "potential loop" : "no entrypoint"}).`,
+  }));
+  if (missing.length > 0) return missing;
+  return findCycles(types).map(({ type, relation }) => ({
+    type,
+    relation,
+    msg: `the relation \`${relation}\` can't be defined in terms of itself.`,
   }));
 }
 
