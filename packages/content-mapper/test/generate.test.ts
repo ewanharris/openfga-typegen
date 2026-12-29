@@ -56,7 +56,7 @@ test("generate: whole model", () => {
     'export type FgaType = "document" | "team-member";\n' +
     "export type FgaUser = `${FgaType}:${string}`;\n\n" +
     "export type FgaCondition =\n" +
-    '  | { name: "non_expired"; context?: { attrs?: Record<string, (number | `${bigint}`)[]>; expires_at?: Date; ' +
+    '  | { name: "non_expired"; context?: { attrs?: Record<string, (number | `${bigint}`)[]>; expires_at?: Date | string; ' +
     'ip?: string; "max-age"?: string; ok?: boolean; scores?: number[]; x?: unknown } }\n' +
     '  | { name: "no_params"; context?: Record<string, never> };\n\n' +
     "// Every relation on each type: check, expand, listObjects, listUsers, listRelations.\n" +

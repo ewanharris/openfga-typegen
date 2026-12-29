@@ -232,7 +232,7 @@ export function mapConditionType(t: string): string {
   if (t === "int" || t === "uint") return "number | `${bigint}`";
   if (t === "double") return "number";
   if (t === "bool") return "boolean";
-  if (t === "timestamp") return "Date";
+  if (t === "timestamp") return "Date | string"; // a string such as "2026-01-31T09:00:00Z"
   if (t === "duration") return "string"; // Go duration, such as "1h30m"
   if (t === "any") return "unknown";
   if (t.startsWith("list<") && t.endsWith(">")) {
