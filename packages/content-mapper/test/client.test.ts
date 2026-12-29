@@ -121,6 +121,16 @@ test("TypedClient rejects what the model doesn't allow", (t) => {
   assert.match(errors[4]!, /'y' does not exist/);
 });
 
+test("an inline expression can't store parameter values", (t) => {
+  const usage = `${setup}const viewer = { object: "document:1", relation: "viewer", user: "user:1" } as const;
+await fga.writeTuples([{ ...viewer, condition: { name: "$expression", context: { expression: "x > limit", parameters: { x: "int", limit: "int" } } } }]);
+await fga.writeTuples([{ ...viewer, condition: { name: "$expression", context: { expression: "x > limit", limit: 5 } } }]);
+`;
+  const errors = openProject(t, { "model.fga": model.replace("user with ok]", "user with $expression]"), "usage.ts": usage }).errors();
+  assert.equal(errors.length, 1, errors.join("\n"));
+  assert.match(errors[0]!, /^usage\.ts:8:.*'limit' does not exist/);
+});
+
 test("TypedClient works with a large model", (t) => {
   const relations = Array.from({ length: 10 }, (_, i) => `    define r${i}: [user, user:*, user with ok]\n`).join("");
   const types = Array.from({ length: 80 }, (_, i) => `type t${i}\n  relations\n${relations}`).join("");

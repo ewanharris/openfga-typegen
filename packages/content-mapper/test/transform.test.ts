@@ -19,7 +19,7 @@ test("$expression is a condition that the model doesn't declare", () => {
   assert.equal(diagnostics, undefined);
   assert.ok(
     text.includes(`export type FgaCondition =
-  | { name: "$expression"; context: { expression: string; parameters?: Record<string, string>; [parameter: string]: unknown } };
+  | { name: "$expression"; context: { expression: string; parameters?: Record<string, string> } };
 `),
   );
   assert.ok(text.includes('condition: Extract<FgaCondition, { name: "$expression" }>'));
