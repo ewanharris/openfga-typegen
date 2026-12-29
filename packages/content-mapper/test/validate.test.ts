@@ -61,6 +61,26 @@ type folder
   ]);
 });
 
+test("reports undefined names that every JavaScript object has", () => {
+  const got = problems(`model
+  schema 1.1
+type user
+type doc
+  relations
+    define parent: [doc]
+    define a: [constructor, toString:*, doc#hasOwnProperty, user with valueOf]
+    define b: [user] or toString or valueOf from parent
+`);
+  assert.deepEqual(got, [
+    ["`constructor` is not a valid type.", "constructor"],
+    ["`toString` is not a valid type.", "toString"],
+    ["`hasOwnProperty` is not a valid relation for `doc`.", "hasOwnProperty"],
+    ["`toString` is not a valid relation for `doc`.", "toString"],
+    ["`valueOf` is not a valid relation for any type of `parent`.", "valueOf"],
+    ["`valueOf` is not a defined condition in the model.", "valueOf"],
+  ]);
+});
+
 test("validates relations that share many references in reasonable time", () => {
   // Following every path would take 1.6 times as long for each relation added.
   const names = Array.from({ length: 200 }, (_, i) => `r${i}`);

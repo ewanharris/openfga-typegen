@@ -10,12 +10,11 @@ import { errors, transformer } from "@openfga/syntax-transformer";
 import type { TypeDefinition } from "@openfga/sdk";
 import { DiagnosticCode, toDiagnostics } from "./diagnostics.ts";
 import type { Diagnostic } from "./diagnostics.ts";
-import { findMissingEntryPoints } from "./entry-points.ts";
 import { errorMessage, from } from "./ir.ts";
 import type { Model, ModelJSON } from "./ir.ts";
 import { blankComments, locateDefinitions } from "./locate.ts";
 import type { Definitions, Span } from "./locate.ts";
-import { entryPointMessage, onlyUnusedConditions, rejectBuiltInTypeNames, validateWithoutEntryPoints } from "./validate.ts";
+import { impossibleRelations, onlyUnusedConditions, rejectBuiltInTypeNames, undefinedBuiltIns, validateWithoutEntryPoints } from "./validate.ts";
 
 /** One of the files that `fga.mod` lists. */
 export interface Module {
@@ -178,10 +177,12 @@ function validateModel(json: ModelJSON, { modules, diagnostics }: ModularModel):
     });
 
   const found = validateWithoutEntryPoints(json);
-  if (onlyUnusedConditions(found)) {
-    for (const missing of findMissingEntryPoints(json.type_definitions ?? [])) {
-      report(findRelation(modules, missing.type, missing.relation), entryPointMessage(missing));
-    }
+  const undefinedNames = modules.flatMap((module) =>
+    module.defs ? undefinedBuiltIns(json, module.defs).map(({ at, msg }) => ({ at: { module, ...at }, msg })) : [],
+  );
+  for (const { at, msg } of undefinedNames) report(at, msg);
+  if (undefinedNames.length === 0 && onlyUnusedConditions(found)) {
+    for (const { type, relation, msg } of impossibleRelations(json)) report(findRelation(modules, type, relation), msg);
   }
   for (const error of found) report(findError(modules, error), error.msg);
 }
