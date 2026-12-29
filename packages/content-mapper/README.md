@@ -135,7 +135,7 @@ load them:
 | --- | --- |
 | esbuild | `import openfga from "@awam/openfga-content-mapper/esbuild"` and add `plugins: [openfga()]` |
 | Vite or Rollup | `import openfga from "@awam/openfga-content-mapper/vite"` and add `plugins: [openfga()]` |
-| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` or `fga.mod` file, and any modules, where the import points |
+| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` or `fga.mod` file, and any modules, where the import points. `require` needs Node 22.15 or later |
 
 Without `constants`, use `import type`, because there is nothing to import at runtime.
 
