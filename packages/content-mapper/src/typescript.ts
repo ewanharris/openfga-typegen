@@ -227,12 +227,17 @@ const INLINE_EXPRESSION =
 /** Map an IR condition parameter type to a TypeScript type. */
 export function mapConditionType(t: string): string {
   if (t === "string" || t === "ipaddress") return "string";
-  if (t === "int" || t === "uint" || t === "double") return "number";
+  // JavaScript rounds numbers above 2^53. OpenFGA reads them exactly from a string.
+  if (t === "int" || t === "uint") return "number | `${bigint}`";
+  if (t === "double") return "number";
   if (t === "bool") return "boolean";
   if (t === "timestamp") return "Date";
   if (t === "duration") return "string"; // Go duration, such as "1h30m"
   if (t === "any") return "unknown";
-  if (t.startsWith("list<") && t.endsWith(">")) return mapConditionType(t.slice("list<".length, -1)) + "[]";
+  if (t.startsWith("list<") && t.endsWith(">")) {
+    const item = mapConditionType(t.slice("list<".length, -1));
+    return item.includes("|") ? `(${item})[]` : `${item}[]`;
+  }
   if (t.startsWith("map<string,") && t.endsWith(">"))
     return "Record<string, " + mapConditionType(t.slice("map<string,".length, -1)) + ">";
   return "unknown";

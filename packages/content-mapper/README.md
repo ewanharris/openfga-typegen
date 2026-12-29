@@ -59,6 +59,9 @@ VS Code runs them in trusted workspaces, once you allow it.
 The first six are also exported by themselves: `FgaType`, `FgaUser`, `FgaWriteTuple`, `FgaRelationTuple`,
 `FgaTypeRelation` and `FgaCondition`.
 
+JavaScript rounds whole numbers above 2^53. If an `int` or `uint` parameter of a condition can be that large, pass it as a
+decimal string, such as `` `${id}` `` for a `bigint`. OpenFGA reads it exactly.
+
 ## Modular models
 
 For a [modular model](https://openfga.dev/docs/modeling/modular-models), import its `fga.mod` instead of an `.fga` file:

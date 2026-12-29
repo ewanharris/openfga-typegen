@@ -38,6 +38,30 @@ condition ok(x: int) {
   assert.deepEqual(openProject(t, { "model.fga": fga, "usage.ts": usage }).errors(), []);
 });
 
+test("whole numbers in conditions can be strings", (t) => {
+  const usage = `import type { FgaCondition } from "./model.fga";
+declare const id: bigint;
+export const good: FgaCondition[] = [
+  { name: "ok", context: { x: 1, y: "9007199254740993", ids: [1, "2"], score: 0.5 } },
+  { name: "ok", context: { x: \`\${id}\`, y: \`\${id}\` } },
+];
+export const words: FgaCondition = { name: "ok", context: { x: "many" } };
+export const fraction: FgaCondition = { name: "ok", context: { y: "1.5" } };
+export const double: FgaCondition = { name: "ok", context: { score: "1" } };
+`;
+  const fga = `${model.replace("viewer: [user]", "viewer: [user with ok]")}
+condition ok(x: int, y: uint, ids: list<int>, score: double) {
+  x < 100 && y < 100u && x in ids && score > 0.5
+}
+`;
+  const errors = openProject(t, { "model.fga": fga, "usage.ts": usage }).errors();
+  assert.deepEqual(errors.map((e) => e.split(" ").slice(0, 2).join(" ").replace(/:\d+ /, " ")), [
+    "usage.ts:7 TS2322",
+    "usage.ts:8 TS2322",
+    "usage.ts:9 TS2322",
+  ]);
+});
+
 test("reports errors in the model at their place in the .fga file", (t) => {
   const project = openProject(t, {
     "model.fga": model.replace("viewer: [user]", "viewer: [usr]"),
