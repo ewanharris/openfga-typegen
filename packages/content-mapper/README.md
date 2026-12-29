@@ -105,7 +105,8 @@ const { objects } = await fga.listObjects({ type: "document", relation: "viewer"
 ```
 
 These are only types, so nothing changes at runtime. Methods that don't depend on the model, such as `listStores`, stay
-the same. `read` and `readChanges` still return plain strings, because a store can have tuples from an older model.
+the same. `read` and `readChanges` still return plain strings, because a store can have tuples from an older model. To
+delete a tuple that the current model doesn't allow, use the `OpenFgaClient` without these types.
 
 `write` and `writeTuples` also reject wildcards such as `"user:*"` if the relation doesn't allow them, as long as
 TypeScript can see the wildcard in the type. It can't in `` isPublic ? "user:*" : `user:${id}` ``, which has the type
