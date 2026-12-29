@@ -46,7 +46,7 @@ await fga.listObjects({ type: isPublic ? "document" : "folder", relation: "viewe
 await fga.listRelations({ object: isPublic ? "document:1" : "folder:1", relations: ["viewer"], user: "user:1" });
 await fga.deleteTuples([tuple]);
 await fga.writeTuples([{ object: "document:1", relation: "reader", user: "user:*", condition: { name: "ok" } }]);
-const { allowed } = await fga.check({ object: "document:1", relation: "viewer", user: \`user:\${id}\`, context: { x: 1 }, contextualTuples: [tuple] }, { authorizationModelId: "1" });
+const { allowed } = await fga.check({ object: "document:1", relation: "viewer", user: \`user:\${id}\`, context: { x: 1, at: new Date().toISOString() }, contextualTuples: [tuple] }, { authorizationModelId: "1" });
 export const result: boolean | undefined = allowed;
 const lo = await fga.listObjects({ type: "document", relation: "viewer", user: "user:1" });
 await fga.check({ object: lo.objects[0]!, relation: "owner", user: "user:1" });
@@ -92,6 +92,10 @@ await fga.read({ object: "document:1", relation: "member" });
 await fga.readChanges({ type: "nope" });
 await fga.writeAssertions([{ object: "document:1", relation: "member", user: "user:1", expectation: true }]);
 await fga.nothing();
+await fga.check({ object: "document:1", relation: "viewer", user: "user:1", context: { x: "many" } });
+await fga.check({ object: "document:1", relation: "viewer", user: "user:1", context: { y: 1 } });
+await fga.batchCheck({ checks: [{ object: "document:1", relation: "viewer", user: "user:1", context: { at: 5 } }] });
+await fga.listObjects({ type: "document", relation: "viewer", user: "user:1", context: { x: true } });
 await fga.writeTuples([{ object: "document:1", relation: "owner", user: "user:1" }, { object: "document:1", relation: "owner", user: "user:*" }]);
 await fga.writeTuples(isPublic ? [{ object: "document:1", relation: "owner", user: "user:*" }] : [{ object: "document:1", relation: "owner", user: "user:1" }]);
 await fga.listUsers({ object: { type: isPublic ? "document" : "folder", id: "1" }, relation: "owner", user_filters: [{ type: "user" }] });
@@ -119,6 +123,34 @@ test("TypedClient rejects what the model doesn't allow", (t) => {
   for (const error of errors.slice(0, 3)) assert.match(error, /This relation doesn't allow wildcards/);
   assert.match(errors[3]!, /'conditon' does not exist/);
   assert.match(errors[4]!, /'y' does not exist/);
+});
+
+test("the context of a check takes the parameters of every condition", (t) => {
+  const check = (context: string) => `await fga.check({ object: "document:1", relation: "viewer", user: "user:1", context: ${context} });\n`;
+  const errorLines = (conditions: string, allowed: string, usage: string) => {
+    const fga = model.replace(", user with ok", allowed).replace(", user:* with ok", "").replace(/condition ok[^]*/, "") + conditions;
+    const errors = openProject(t, { "model.fga": fga, "usage.ts": setup + usage }).errors();
+    return errors.map((e) => `${e.split(":")[0]}:${Number(e.split(":")[1]) - setup.split("\n").length + 1}`);
+  };
+
+  // `x` is an int in one condition and a string in the other.
+  const two = 'condition a(x: int, y: bool) {\n  x < 1 && y\n}\ncondition b(x: string) {\n  x == "b"\n}\n';
+  const calls = check('{ x: 1, y: true }') + check('{ x: "b" }') + check("{}") + check("{ x: true }") + check("{ z: 1 }");
+  assert.deepEqual(errorLines(two, ", user with a, user with b", calls), ["usage.ts:4", "usage.ts:5"]);
+
+  // An inline expression can need any parameter, and nothing is known without conditions.
+  assert.deepEqual(errorLines("", ", user with $expression", check("{ limit: 5 }")), []);
+  assert.deepEqual(errorLines("", "", check("{ limit: 5 }")), []);
+});
+
+test("an inline expression can't store parameter values", (t) => {
+  const usage = `${setup}const viewer = { object: "document:1", relation: "viewer", user: "user:1" } as const;
+await fga.writeTuples([{ ...viewer, condition: { name: "$expression", context: { expression: "x > limit", parameters: { x: "int", limit: "int" } } } }]);
+await fga.writeTuples([{ ...viewer, condition: { name: "$expression", context: { expression: "x > limit", limit: 5 } } }]);
+`;
+  const errors = openProject(t, { "model.fga": model.replace("user with ok]", "user with $expression]"), "usage.ts": usage }).errors();
+  assert.equal(errors.length, 1, errors.join("\n"));
+  assert.match(errors[0]!, /^usage\.ts:8:.*'limit' does not exist/);
 });
 
 test("TypedClient works with a large model", (t) => {

@@ -218,11 +218,12 @@ function conditionMembers(m: Model): Piece[] {
 }
 
 // `[user with $expression]` lets each tuple bring its own condition. The model
-// doesn't declare it, so its shape is fixed: the CEL expression, optionally the
-// types of its parameters, and any parameter values.
+// doesn't declare it, so its shape is fixed: the CEL expression and optionally
+// the types of its parameters. OpenFGA ignores parameter values in the tuple, and
+// only uses those in the context of the check.
 const INLINE_EXPRESSION =
   '{ name: "$expression"; context: ' +
-  "{ expression: string; parameters?: Record<string, string>; [parameter: string]: unknown } }";
+  "{ expression: string; parameters?: Record<string, string> } }";
 
 /** Map an IR condition parameter type to a TypeScript type. */
 export function mapConditionType(t: string): string {
@@ -231,7 +232,7 @@ export function mapConditionType(t: string): string {
   if (t === "int" || t === "uint") return "number | `${bigint}`";
   if (t === "double") return "number";
   if (t === "bool") return "boolean";
-  if (t === "timestamp") return "Date";
+  if (t === "timestamp") return "Date | string"; // a string such as "2026-01-31T09:00:00Z"
   if (t === "duration") return "string"; // Go duration, such as "1h30m"
   if (t === "any") return "unknown";
   if (t.startsWith("list<") && t.endsWith(">")) {

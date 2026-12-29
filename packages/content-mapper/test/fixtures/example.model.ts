@@ -5,7 +5,7 @@ export type FgaType = "document" | "folder" | "group" | "user";
 export type FgaUser = `${FgaType}:${string}`;
 
 export type FgaCondition =
-  | { name: "non_expired"; context?: { attrs?: Record<string, number | `${bigint}`>; current_time?: Date; expires_at?: Date; tags?: string[] } };
+  | { name: "non_expired"; context?: { attrs?: Record<string, number | `${bigint}`>; current_time?: Date | string; expires_at?: Date | string; tags?: string[] } };
 
 // Every relation on each type: check, expand, listObjects, listUsers, listRelations.
 export type FgaTypeRelation =

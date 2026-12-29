@@ -39,8 +39,8 @@ export const ok6: WriteTuple = { object: "document:readme", relation: "temp_view
 // @ts-expect-error condition not allowed: group#member on editor has no conditioned variant
 export const bad5b: WriteTuple = { object: "document:readme", relation: "editor", user: "group:eng#member", condition: { name: "non_expired" } };
 
-// @ts-expect-error wrong condition context type: expires_at is a timestamp (Date)
-export const bad6: WriteTuple = { object: "document:readme", relation: "viewer", user: "user:anne", condition: { name: "non_expired", context: { expires_at: "tomorrow" } } };
+// @ts-expect-error wrong condition context type: expires_at is a timestamp, not a number
+export const bad6: WriteTuple = { object: "document:readme", relation: "viewer", user: "user:anne", condition: { name: "non_expired", context: { expires_at: 1767225600 } } };
 
 // --- typeRelation: every relation, used by check/listObjects/listUsers --------
 type TypeRelation = FgaModel["typeRelation"];
