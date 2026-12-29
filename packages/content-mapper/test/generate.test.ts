@@ -40,6 +40,7 @@ test("generate: whole model", () => {
           { name: "ip", type: "ipaddress" },
           { name: "max-age", type: "duration" },
           { name: "ok", type: "bool" },
+          { name: "scores", type: "list<double>" },
           { name: "x", type: "any" },
         ],
       },
@@ -55,8 +56,8 @@ test("generate: whole model", () => {
     'export type FgaType = "document" | "team-member";\n' +
     "export type FgaUser = `${FgaType}:${string}`;\n\n" +
     "export type FgaCondition =\n" +
-    '  | { name: "non_expired"; context?: { attrs?: Record<string, number[]>; expires_at?: Date; ' +
-    'ip?: string; "max-age"?: string; ok?: boolean; x?: unknown } }\n' +
+    '  | { name: "non_expired"; context?: { attrs?: Record<string, (number | `${bigint}`)[]>; expires_at?: Date; ' +
+    'ip?: string; "max-age"?: string; ok?: boolean; scores?: number[]; x?: unknown } }\n' +
     '  | { name: "no_params"; context?: Record<string, never> };\n\n' +
     "// Every relation on each type: check, expand, listObjects, listUsers, listRelations.\n" +
     "export type FgaTypeRelation =\n" +
