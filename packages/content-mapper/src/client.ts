@@ -10,6 +10,7 @@ export interface ModelTypes {
   typeRelation: { type: string; relation: string };
   relationTuple: { object: string; relation: string };
   writeTuple: Tuple;
+  condition: { name: string; context?: object };
   wildcards: object;
 }
 
@@ -93,14 +94,26 @@ interface TypedMethods<M extends ModelTypes> {
 // Requests
 
 type ContextualTuples<M extends ModelTypes> = { contextualTuples?: M["writeTuple"][] };
-type Context<M extends ModelTypes> = ContextualTuples<M> & { context?: object };
+type Context<M extends ModelTypes> = ContextualTuples<M> & { context?: ConditionContext<M["condition"]> };
+
+/**
+ * Parameters for any of the conditions, because a check can evaluate several.
+ * An `$expression` isn't in the model, so it can need any parameter.
+ */
+type ConditionContext<Condition extends { name: string; context?: object }> =
+  [Condition] extends [never] ? object
+  : "$expression" extends Condition["name"] ? object
+  : { [Name in ParameterName<ConditionParameters<Condition>>]?: ParameterType<ConditionParameters<Condition>, Name> };
+type ConditionParameters<Condition> = Condition extends { context?: infer Context } ? NonNullable<Context> : never;
+type ParameterName<Context> = Context extends unknown ? keyof Context : never;
+type ParameterType<Context, Name> = Context extends unknown ? (Name extends keyof Context ? Context[Name] : never) : never;
 
 type UserRelation<M extends ModelTypes> = M["relationTuple"] & { user: M["user"] };
 type CheckRequest<M extends ModelTypes> = UserRelation<M> & Context<M>;
 type BatchCheckItem<M extends ModelTypes> = UserRelation<M> & {
   correlationId?: string;
   contextualTuples?: { tuple_keys: M["writeTuple"][] };
-  context?: object;
+  context?: ConditionContext<M["condition"]>;
 };
 
 type DeleteTuple<M extends ModelTypes> = WithoutCondition<M["writeTuple"]>;

@@ -60,7 +60,8 @@ The first six are also exported by themselves: `FgaType`, `FgaUser`, `FgaWriteTu
 `FgaTypeRelation` and `FgaCondition`.
 
 JavaScript rounds whole numbers above 2^53. If an `int` or `uint` parameter of a condition can be that large, pass it as a
-decimal string, such as `` `${id}` `` for a `bigint`. OpenFGA reads it exactly.
+decimal string, such as `` `${id}` `` for a `bigint`, both in tuples and in the `context` of a check. OpenFGA reads it
+exactly.
 
 ## Modular models
 
@@ -110,6 +111,10 @@ the same. `read` and `readChanges` still return plain strings, because a store c
 `write` and `writeTuples` also reject wildcards such as `"user:*"` if the relation doesn't allow them, as long as
 TypeScript can see the wildcard in the type. It can't in `` isPublic ? "user:*" : `user:${id}` ``, which has the type
 `` `user:${string}` ``.
+
+The `context` of a check takes the parameters of every condition in the model. If the model uses `$expression`, it takes
+anything, because the parameters aren't in the model. OpenFGA only reads values for an `$expression` from the check, not
+from the tuple.
 
 ## Relation constants
 
