@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import module from "node:module";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -239,6 +240,8 @@ test("validation errors point at the right name in the right module", () => {
   ]);
   check("x: [user with no]", "`no` is not a defined condition in the model. [no]");
   check("x: x from parent", "`x` is an impossible relation for `group` (no entrypoint). [x]");
+  check("x: [user] or x", "the relation `x` can't be defined in terms of itself. [x]");
+  check("x: [user, constructor]", "`constructor` is not a valid type. [constructor]");
   check("x: [user]", "`spare` condition is not used in the model. [spare]", condition("spare"));
 });
 
@@ -280,7 +283,8 @@ function writeFiles(t: TestContext, files: Record<string, string>): string {
 
 test("esbuild, Vite and Node load the constants from fga.mod", async (t) => {
   const main = 'import { rel } from "./model/fga.mod";\nconsole.log(JSON.stringify(rel));\n';
-  const dir = writeFiles(t, { ...model(), "main.mjs": main });
+  const require = 'const { rel } = require("./model/fga.mod");\nconsole.log(JSON.stringify(rel));\n';
+  const dir = writeFiles(t, { ...model(), "main.mjs": main, "main.cjs": require });
   const expected = '{"org":{"member":"member","viewer":"viewer"},"page":{"parent":"parent","viewer":"viewer"},"project":{"org":"org","viewer":"viewer"}}\n';
   const run = (...args: string[]) => spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8" });
   const entry = path.join(dir, "main.mjs");
@@ -293,6 +297,8 @@ test("esbuild, Vite and Node load the constants from fga.mod", async (t) => {
 
   const register = new URL("../dist/node-register.js", import.meta.url).href;
   assert.equal(run("--import", register, "main.mjs").stdout, expected);
+  // Node before 22.15 can't do this.
+  if ("registerHooks" in module) assert.equal(run("--import", register, "main.cjs").stdout, expected);
 });
 
 test("loading a model with errors says where they are", (t) => {

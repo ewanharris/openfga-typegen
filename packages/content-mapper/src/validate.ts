@@ -1,8 +1,8 @@
 import { errors, transformer, validator } from "@openfga/syntax-transformer";
-import { findMissingEntryPoints } from "./entry-points.ts";
-import type { MissingEntryPoint } from "./entry-points.ts";
+import { findCycles, findMissingEntryPoints } from "./entry-points.ts";
 import type { ModelJSON } from "./ir.ts";
 import { findTypeWithRelations, locateDefinitions } from "./locate.ts";
+import type { Definitions, Span } from "./locate.ts";
 
 /**
  * validateDSL, but with our own check that every relation has an entry point.
@@ -15,10 +15,13 @@ export function validate(content: string): void {
   rejectBuiltInTypeNames(content);
   const model = transformer.transformDSLToJSONObject(content);
   const found = validateWithoutEntryPoints(model, content);
+  const defs = locateDefinitions(content);
+  found.unshift(...undefinedBuiltIns(model, defs).map(({ at, msg }) => errorAt(content, at, msg)));
   // Like the transformer, look for entry points only if nothing else is wrong
   // with the types.
   if (onlyUnusedConditions(found)) {
-    found.unshift(...entryPointErrors(model, content));
+    const at = (r: { type: string; relation: string }) => defs.relations.get(`${r.type}#${r.relation}`) ?? { start: 0, length: 0 };
+    found.unshift(...impossibleRelations(model).map((r) => errorAt(content, at(r), r.msg)));
   }
   if (found.length > 0) throw new errors.ModelValidationError(found);
 }
@@ -46,26 +49,32 @@ export function validateWithoutEntryPoints(model: ModelJSON, content?: string): 
   return [];
 }
 
-function entryPointErrors(model: ModelJSON, content: string): errors.ModelValidationSingleError[] {
-  const missing = findMissingEntryPoints(model.type_definitions ?? []);
-  if (missing.length === 0) return [];
-  const { relations } = locateDefinitions(content);
-  return missing.map((m) => {
-    const { type, relation } = m;
-    const at = relations.get(`${type}#${relation}`) ?? { start: 0, length: 0 };
-    const before = content.slice(0, at.start).split("\n");
-    const line = before.length - 1;
-    const column = before[line]!.length;
-    return new errors.ModelValidationSingleError({
-      line: { start: line, end: line },
-      column: { start: column, end: column + at.length },
-      msg: entryPointMessage(m),
-    });
+function errorAt(content: string, at: Span, msg: string): errors.ModelValidationSingleError {
+  const before = content.slice(0, at.start).split("\n");
+  const line = before.length - 1;
+  const column = before[line]!.length;
+  return new errors.ModelValidationSingleError({
+    line: { start: line, end: line },
+    column: { start: column, end: column + at.length },
+    msg,
   });
 }
 
-export const entryPointMessage = ({ type, relation, loop }: MissingEntryPoint) =>
-  `\`${relation}\` is an impossible relation for \`${type}\` (${loop ? "potential loop" : "no entrypoint"}).`;
+/** Relations that nobody can have, or if there are none, relations that are defined in terms of themselves. */
+export function impossibleRelations(model: ModelJSON): { type: string; relation: string; msg: string }[] {
+  const types = model.type_definitions ?? [];
+  const missing = findMissingEntryPoints(types).map(({ type, relation, loop }) => ({
+    type,
+    relation,
+    msg: `\`${relation}\` is an impossible relation for \`${type}\` (${loop ? "potential loop" : "no entrypoint"}).`,
+  }));
+  if (missing.length > 0) return missing;
+  return findCycles(types).map(({ type, relation }) => ({
+    type,
+    relation,
+    msg: `the relation \`${relation}\` can't be defined in terms of itself.`,
+  }));
+}
 
 const BUILT_IN_NAMES = Object.getOwnPropertyNames(Object.prototype);
 
@@ -89,4 +98,28 @@ export function rejectBuiltInTypeNames(content: string): void {
       msg: `a type with relations can't be named \`${token.text}\`, because JavaScript objects already use that name.`,
     }),
   ]);
+}
+
+/**
+ * The transformer also looks up references in plain objects, so it finds
+ * something for names such as `constructor` even if the model doesn't define
+ * them. Finds those references. Only a type can really have such a name: the
+ * transformer rejects relations and conditions that do.
+ */
+export function undefinedBuiltIns(model: ModelJSON, { refs, conditionRefs }: Definitions): { at: Span; msg: string }[] {
+  const types = new Set(model.type_definitions?.map(({ type }) => type));
+  const found = refs.flatMap((ref) => {
+    const { kind, type, at } = ref;
+    if (kind === "type") {
+      return BUILT_IN_NAMES.includes(type) && !types.has(type) ? [{ at, msg: `\`${type}\` is not a valid type.` }] : [];
+    }
+    if (!BUILT_IN_NAMES.includes(ref.relation)) return [];
+    const on = kind === "ttu" ? `any type of \`${ref.tupleset}\`` : `\`${type}\``;
+    return [{ at, msg: `\`${ref.relation}\` is not a valid relation for ${on}.` }];
+  });
+  const conditions = conditionRefs.filter(({ condition }) => BUILT_IN_NAMES.includes(condition));
+  return [
+    ...found,
+    ...conditions.map(({ condition, at }) => ({ at, msg: `\`${condition}\` is not a defined condition in the model.` })),
+  ];
 }

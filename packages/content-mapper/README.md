@@ -106,7 +106,8 @@ const { objects } = await fga.listObjects({ type: "document", relation: "viewer"
 ```
 
 These are only types, so nothing changes at runtime. Methods that don't depend on the model, such as `listStores`, stay
-the same. `read` and `readChanges` still return plain strings, because a store can have tuples from an older model.
+the same. `read` and `readChanges` still return plain strings, because a store can have tuples from an older model. To
+delete a tuple that the current model doesn't allow, use the `OpenFgaClient` without these types.
 
 `write` and `writeTuples` also reject wildcards such as `"user:*"` if the relation doesn't allow them, as long as
 TypeScript can see the wildcard in the type. It can't in `` isPublic ? "user:*" : `user:${id}` ``, which has the type
@@ -140,7 +141,7 @@ load them:
 | --- | --- |
 | esbuild | `import openfga from "@awam/openfga-content-mapper/esbuild"` and add `plugins: [openfga()]` |
 | Vite or Rollup | `import openfga from "@awam/openfga-content-mapper/vite"` and add `plugins: [openfga()]` |
-| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` or `fga.mod` file, and any modules, where the import points |
+| Node | `node --import @awam/openfga-content-mapper/register app.js`, with the `.fga` or `fga.mod` file, and any modules, where the import points. `require` needs Node 22.15 or later |
 
 Without `constants`, use `import type`, because there is nothing to import at runtime.
 
@@ -180,7 +181,8 @@ While a model has errors, everything it exports is `any`, so you only see the er
   if you rename a relation of a parent type to `viewer`, it starts to give access too.
 - Rename misses `FgaRelations["document"]["viewer"]` in a file that doesn't use `viewer` in any other way. `tsc` then
   reports an error there.
-- Names that every JavaScript object has, such as `constructor`, can't be used for relations, or for types that have relations.
+- Names that every JavaScript object has, such as `constructor`, can't be used for relations or
+  conditions, or for types that have relations.
 - Plain strings such as `"viewer"` are type-checked, but don't link to the `.fga` file. In tuples that you write or
   delete, go to definition works on the word `relation` in `relation: "viewer"` instead. If several types have that
   relation, it can offer all of them. This doesn't work with [modular models](#modular-models). Use the constants for

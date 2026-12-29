@@ -41,6 +41,8 @@ export interface Definitions {
   relations: Map<string, Span & { line: string; body: Span }>;
   conditions: Map<string, Span>;
   refs: Ref[];
+  /** Conditions after `with`. */
+  conditionRefs: { condition: string; at: Span }[];
 }
 
 /**
@@ -103,7 +105,7 @@ export function locateDefinitions(content: string): Definitions {
   const span = (token: Antlr.Token): Span => ({ start: starts[token.line - 1]! + token.column, length: token.text.length });
   const defSpan = (token: Antlr.Token) => ({ ...span(token), line: lines[token.line - 1]!.trim() });
 
-  const defs: Definitions = { model: null, module: null, types: new Map(), relations: new Map(), conditions: new Map(), refs: [] };
+  const defs: Definitions = { model: null, module: null, types: new Map(), relations: new Map(), conditions: new Map(), refs: [], conditionRefs: [] };
   let type = ""; // the type whose relations are being walked
 
   const listener = new Listener();
@@ -138,6 +140,10 @@ export function locateDefinitions(content: string): Definitions {
     if (relation) {
       defs.refs.push({ kind: "relation", type: target.getText(), relation: relation.getText(), at: span(relation.start) });
     }
+  };
+  listener.enterRelationDefTypeRestriction = (ctx) => {
+    const name = ctx.conditionName(); // not set for $expression
+    if (type && name) defs.conditionRefs.push({ condition: name.getText(), at: span(name.start) });
   };
   // `relation`, or `relation from tupleset`
   listener.enterRelationDefRewrite = (ctx) => {
