@@ -1,0 +1,38 @@
+# Names that need care in Go, and every kind of condition parameter.
+model
+  schema 1.1
+
+type user
+
+type subject
+
+type service-account
+  relations
+    define string: [user]
+
+# Would be DocumentViewer, like the relation document#viewer.
+type document_viewer
+
+type team
+  relations
+    define member_admin: [user, team#member_admin]
+
+type team_member
+  relations
+    define admin: [user, team#member_admin]
+
+type document
+  relations
+    define mfa: [user]
+    define type: [subject, service-account]
+    define viewer: [document_viewer, document#viewer, user:* with all_types, user with context]
+    define viewer_user: [user with $expression]
+    define can-view.v2: viewer and mfa
+
+condition all_types(b: bool, d: duration, f: double, i: int, li: list<int>, ip: ipaddress, ld: list<duration>, m: map<duration>, s: string, t: timestamp, u: uint) {
+  b && ld[0] == d && m["x"] == d && f > 0.5 && i == 9007199254740993 && li[0] == i && ip.in_cidr("10.0.0.0/8") && s == "s" && t > timestamp("2020-01-01T00:00:00Z") && u == 18446744073709551615u
+}
+
+condition context(context: string) {
+  context == "yes"
+}

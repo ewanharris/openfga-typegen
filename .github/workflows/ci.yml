@@ -95,3 +95,40 @@ jobs:
         working-directory: packages/content-mapper/example-runtime
         run: |
           node --import @awam/openfga-content-mapper/register src/usage.ts | diff <(echo "$EXPECTED_OUTPUT") -
+
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # adds pipefail
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: "**/go.sum"
+
+      - name: Format
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+
+      - name: Vet and test fga-typegen
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Start OpenFGA
+        run: |
+          docker run -d -p 8080:8080 openfga/openfga:v1.23.1 run --experimentals inline_expressions
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/healthz
+
+      - name: Vet and test the generated code
+        working-directory: examples/go
+        env:
+          FGA_API_URL: http://localhost:8080
+        run: |
+          go vet . ./fga ./names
+          go test -v .
