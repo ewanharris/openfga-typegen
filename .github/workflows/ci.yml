@@ -133,6 +133,39 @@ jobs:
           go vet . ./fga ./names
           go test -v .
 
+  java:
+    name: java (${{ matrix.java }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 25] # the oldest that the SDK supports, and the latest LTS
+    defaults:
+      run:
+        shell: bash # adds pipefail
+        working-directory: examples/java
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: examples/java/pom.xml
+
+      - name: Start OpenFGA
+        run: |
+          docker run -d -p 8080:8080 openfga/openfga:v1.23.1 run --experimentals inline_expressions
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/healthz
+
+      - name: Test the generated code
+        env:
+          FGA_API_URL: http://localhost:8080
+        run: mvn -B -ntp test
+
   python:
     name: python (${{ matrix.python }})
     runs-on: ubuntu-latest

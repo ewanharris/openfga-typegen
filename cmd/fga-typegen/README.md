@@ -11,6 +11,7 @@ doc.Viewer().Tuple(fga.Folder("plans")) // doesn't compile, because folders can'
 ```
 
 - [Go](go.md)
+- [Java](java.md)
 - [Python](python.md)
 
 For TypeScript, use the [content mapper](../../packages/content-mapper/README.md).
@@ -25,9 +26,9 @@ go run github.com/ewanharris/openfga-typegen/cmd/fga-typegen@latest --lang pytho
 
 | Flag | Default | |
 | --- | --- | --- |
-| `--lang` | | `go` or `python` |
+| `--lang` | | `go`, `java` or `python` |
 | `-o`, `--output` | Standard output | File to write |
-| `--package` | `fga` | Name of the generated package, only for `go` |
+| `--package` | `fga` for `go` | Name of the generated package, for `go` and `java` |
 | `--check` | | Write nothing, and fail if the file given with `-o` is not up to date |
 
 Commit the generated file. To check in CI that it matches the model, run the same command with `--check`.
