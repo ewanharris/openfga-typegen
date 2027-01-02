@@ -10,6 +10,7 @@ doc.Viewer().Tuple(fga.Group("eng").Member())
 doc.Viewer().Tuple(fga.Folder("plans")) // doesn't compile, because folders can't be viewers
 ```
 
+- [C#](csharp.md)
 - [Go](go.md)
 - [Java](java.md)
 - [Python](python.md)
@@ -26,9 +27,9 @@ go run github.com/ewanharris/openfga-typegen/cmd/fga-typegen@latest --lang pytho
 
 | Flag | Default | |
 | --- | --- | --- |
-| `--lang` | | `go`, `java` or `python` |
+| `--lang` | | `csharp`, `go`, `java` or `python` |
 | `-o`, `--output` | Standard output | File to write |
-| `--package` | `fga` for `go` | Name of the generated package, for `go` and `java` |
+| `--package` | `fga` for `go` | Name of the generated package, or namespace for `csharp`. Not for `python` |
 | `--check` | | Write nothing, and fail if the file given with `-o` is not up to date |
 
 Commit the generated file. To check in CI that it matches the model, run the same command with `--check`.

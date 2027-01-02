@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/ewanharris/openfga-typegen/internal/csharp"
 	"github.com/ewanharris/openfga-typegen/internal/golang"
 	"github.com/ewanharris/openfga-typegen/internal/ir"
 	"github.com/ewanharris/openfga-typegen/internal/java"
@@ -35,7 +36,7 @@ usage.
 `
 
 // languages lists the values of --lang.
-const languages = "go, java, python"
+const languages = "csharp, go, java, python"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -85,7 +86,7 @@ func (o *options) flags() *pflag.FlagSet {
 	flags.SortFlags = false
 	flags.Usage = func() {} // run prints it
 	flags.StringVar(&o.lang, "lang", "", "`language` to generate, one of "+languages)
-	flags.StringVar(&o.pkg, "package", "", "`name` of the generated package, for java and go (default \"fga\" for go)")
+	flags.StringVar(&o.pkg, "package", "", "`name` of the generated package, or namespace for csharp\n(default \"fga\" for go)")
 	flags.StringVarP(&o.output, "output", "o", "", "`file` to write instead of standard output, not touched\nif the model has errors")
 	flags.BoolVar(&o.check, "check", false, "write nothing, and fail if the output file is not up to date")
 
@@ -104,8 +105,8 @@ func (o *options) parse(flags *pflag.FlagSet, args []string) error {
 		return fmt.Errorf("unsupported language %q, use one of %s", o.lang, languages)
 	case flags.Changed("package") && o.lang == "python":
 		return errors.New("python has no --package, the module has the name of the file")
-	case !flags.Changed("package") && o.lang == "java":
-		return errors.New("java needs a --package")
+	case !flags.Changed("package") && (o.lang == "csharp" || o.lang == "java"):
+		return fmt.Errorf("%s needs a --package", o.lang)
 	case flags.NArg() != 1:
 		return fmt.Errorf("expected one model file, got %d", flags.NArg())
 	case o.check && o.output == "":
@@ -169,13 +170,16 @@ func generateFile(opts options, stdout io.Writer) error {
 }
 
 func generate(m *ir.Model, opts options, modelPath string) ([]byte, error) {
-	switch opts.lang {
-	case "java":
-		class := "Fga"
-		if opts.output != "" {
-			class = strings.TrimSuffix(filepath.Base(opts.output), ".java")
-		}
+	// For csharp and java, which have one class around all types.
+	class := "Fga"
+	if opts.output != "" {
+		class = strings.TrimSuffix(filepath.Base(opts.output), filepath.Ext(opts.output))
+	}
 
+	switch opts.lang {
+	case "csharp":
+		return csharp.Generate(m, csharp.Options{Namespace: opts.pkg, Class: class, ModelPath: modelPath})
+	case "java":
 		return java.Generate(m, java.Options{Package: opts.pkg, Class: class, ModelPath: modelPath})
 	case "python":
 		return python.Generate(m, modelPath)

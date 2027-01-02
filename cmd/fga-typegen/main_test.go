@@ -167,7 +167,7 @@ func TestUsage(t *testing.T) {
 		{[]string{"--lang", "go"}, 2, "expected one model file, got 0"},
 		{[]string{"--lang", "go", "a.fga", "b.fga"}, 2, "expected one model file, got 2"},
 		{[]string{exampleFile}, 2, "--lang is required"},
-		{[]string{"--lang", "ts", exampleFile}, 2, `unsupported language "ts", use one of go, java, python`},
+		{[]string{"--lang", "ts", exampleFile}, 2, `unsupported language "ts", use one of csharp, go, java, python`},
 		{[]string{"--lang", "python", "--package", "fga", exampleFile}, 2, "python has no --package, the module has the name of the file"},
 		{[]string{"--lang", "java", exampleFile}, 2, "java needs a --package"},
 		{[]string{"--lang", "go", "--check", exampleFile}, 2, "--check needs the file"},
