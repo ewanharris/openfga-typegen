@@ -18,6 +18,8 @@ type names struct {
 	parse      map[string]string
 	conditions map[string]string
 	relations  map[relationKey]relationNames
+
+	batchCheckItem string
 }
 
 type relationNames struct {
@@ -101,6 +103,8 @@ func assignNames(m *ir.Model) (*names, error) {
 	if slices.ContainsFunc(refs, func(ref ir.UserTypeRef) bool { return ref.Condition == inlineExpression }) {
 		n.conditions[inlineExpression] = pkg.generated("InlineExpression")
 	}
+
+	n.batchCheckItem = pkg.generated("BatchCheckItem")
 
 	// These need the name of every other type.
 	for _, t := range m.Types {

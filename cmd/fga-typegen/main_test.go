@@ -173,6 +173,8 @@ func TestUsage(t *testing.T) {
 		{[]string{"--nope", exampleFile}, 2, "unknown flag: --nope"},
 		{[]string{"--lang", "go", "--", exampleFile, "--check"}, 2, "expected one model file, got 2"},
 		{[]string{"--lang", "go", "missing.fga"}, 1, "missing.fga"},
+		{[]string{"--lang", "go", "fga.mod"}, 1, "fga.mod is not supported"},
+		{[]string{"--lang", "go", "--check", "-o", "missing.go", exampleFile}, 1, "missing.go does not exist, run fga-typegen without --check first"},
 	} {
 		code, stdout, stderr := runCommand(tt.args...)
 		assert.Equal(t, tt.code, code, tt.args)

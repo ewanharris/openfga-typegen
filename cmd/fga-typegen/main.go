@@ -107,6 +107,11 @@ func (o *options) parse(flags *pflag.FlagSet, args []string) error {
 }
 
 func generateFile(opts options, stdout io.Writer) error {
+	switch filepath.Ext(opts.model) {
+	case ".mod", ".json", ".yaml", ".yml":
+		return fmt.Errorf("%s is not supported, the model must be a single .fga file", opts.model)
+	}
+
 	src, err := os.ReadFile(opts.model)
 	if err != nil {
 		return err
@@ -153,6 +158,10 @@ func generateFile(opts options, stdout io.Writer) error {
 
 func checkFile(name string, want []byte) error {
 	got, err := os.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%s does not exist, run fga-typegen without --check first", name)
+	}
+
 	if err != nil {
 		return err
 	}

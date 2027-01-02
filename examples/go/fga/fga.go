@@ -4,6 +4,7 @@ package fga
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 	"unicode"
@@ -19,7 +20,8 @@ type Subject interface {
 	isSubject()
 }
 
-// Document is the ID of an object of type "document", without the type.
+// Document is the ID of an object of type "document", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type Document string
 
 func (o Document) String() string { return "document:" + string(o) }
@@ -39,14 +41,19 @@ func (o Document) CanView() DocumentCanView { return DocumentCanView{o} }
 func (r DocumentCanView) String() string { return r.object.String() + "#can_view" }
 func (DocumentCanView) isSubject()       {}
 
-// Check asks whether a user has document#can_view.
-func (r DocumentCanView) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "can_view", Object: r.object.String()}
+// Relation returns "can_view", for requests that you write yourself.
+func (DocumentCanView) Relation() string { return "can_view" }
+
+// Check asks whether a user has document#can_view. Conditions that it
+// depends on can need parameters.
+func (r DocumentCanView) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "can_view", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentCanView asks which objects a user has document#can_view on.
-func ListDocumentCanView(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "can_view", Type: "document"}
+// ListDocumentCanView asks which objects a user has document#can_view on. Conditions that it
+// depends on can need parameters.
+func ListDocumentCanView(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "can_view", Type: "document", Context: merge(context)}
 }
 
 // DocumentEditor is the relation document#editor. As a user, it means everyone who has it.
@@ -57,17 +64,23 @@ func (o Document) Editor() DocumentEditor { return DocumentEditor{o} }
 func (r DocumentEditor) String() string { return r.object.String() + "#editor" }
 func (DocumentEditor) isSubject()       {}
 
-// Check asks whether a user has document#editor.
-func (r DocumentEditor) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "editor", Object: r.object.String()}
+// Relation returns "editor", for requests that you write yourself.
+func (DocumentEditor) Relation() string { return "editor" }
+
+// Check asks whether a user has document#editor. Conditions that it
+// depends on can need parameters.
+func (r DocumentEditor) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "editor", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentEditor asks which objects a user has document#editor on.
-func ListDocumentEditor(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "editor", Type: "document"}
+// ListDocumentEditor asks which objects a user has document#editor on. Conditions that it
+// depends on can need parameters.
+func ListDocumentEditor(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "editor", Type: "document", Context: merge(context)}
 }
 
-// DocumentEditorUser is a user that can be assigned document#editor.
+// DocumentEditorUser is a user that can be assigned document#editor:
+// GroupMember, User.
 type DocumentEditorUser interface {
 	Subject
 	isDocumentEditorUser()
@@ -76,12 +89,16 @@ type DocumentEditorUser interface {
 func (GroupMember) isDocumentEditorUser() {}
 func (User) isDocumentEditorUser()        {}
 
-// Tuple assigns document#editor to a user.
+// Tuple assigns document#editor to a user:
+// GroupMember, User.
+//
+// With a condition, use TupleWithNonExpired.
 func (r DocumentEditor) Tuple(user DocumentEditorUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "editor", Object: r.object.String()}
 }
 
-// DocumentEditorNonExpiredUser is a user that can be assigned document#editor with the condition non_expired.
+// DocumentEditorNonExpiredUser is a user that can be assigned document#editor with the condition non_expired:
+// User.
 type DocumentEditorNonExpiredUser interface {
 	Subject
 	isDocumentEditorNonExpiredUser()
@@ -89,7 +106,8 @@ type DocumentEditorNonExpiredUser interface {
 
 func (User) isDocumentEditorNonExpiredUser() {}
 
-// TupleWithNonExpired assigns document#editor to a user, with a condition.
+// TupleWithNonExpired assigns document#editor to a user, with a condition:
+// User.
 func (r DocumentEditor) TupleWithNonExpired(user DocumentEditorNonExpiredUser, condition NonExpired) client.ClientTupleKey {
 	return client.ClientTupleKey{
 		User:      user.String(),
@@ -99,7 +117,8 @@ func (r DocumentEditor) TupleWithNonExpired(user DocumentEditorNonExpiredUser, c
 	}
 }
 
-// Delete removes document#editor from a user.
+// Delete removes document#editor from a user:
+// GroupMember, User.
 func (r DocumentEditor) Delete(user DocumentEditorUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "editor", Object: r.object.String()}
 }
@@ -112,17 +131,23 @@ func (o Document) Owner() DocumentOwner { return DocumentOwner{o} }
 func (r DocumentOwner) String() string { return r.object.String() + "#owner" }
 func (DocumentOwner) isSubject()       {}
 
-// Check asks whether a user has document#owner.
-func (r DocumentOwner) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "owner", Object: r.object.String()}
+// Relation returns "owner", for requests that you write yourself.
+func (DocumentOwner) Relation() string { return "owner" }
+
+// Check asks whether a user has document#owner. Conditions that it
+// depends on can need parameters.
+func (r DocumentOwner) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "owner", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentOwner asks which objects a user has document#owner on.
-func ListDocumentOwner(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "owner", Type: "document"}
+// ListDocumentOwner asks which objects a user has document#owner on. Conditions that it
+// depends on can need parameters.
+func ListDocumentOwner(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "owner", Type: "document", Context: merge(context)}
 }
 
-// DocumentOwnerUser is a user that can be assigned document#owner.
+// DocumentOwnerUser is a user that can be assigned document#owner:
+// User.
 type DocumentOwnerUser interface {
 	Subject
 	isDocumentOwnerUser()
@@ -130,12 +155,14 @@ type DocumentOwnerUser interface {
 
 func (User) isDocumentOwnerUser() {}
 
-// Tuple assigns document#owner to a user.
+// Tuple assigns document#owner to a user:
+// User.
 func (r DocumentOwner) Tuple(user DocumentOwnerUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "owner", Object: r.object.String()}
 }
 
-// Delete removes document#owner from a user.
+// Delete removes document#owner from a user:
+// User.
 func (r DocumentOwner) Delete(user DocumentOwnerUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "owner", Object: r.object.String()}
 }
@@ -148,17 +175,23 @@ func (o Document) Parent() DocumentParent { return DocumentParent{o} }
 func (r DocumentParent) String() string { return r.object.String() + "#parent" }
 func (DocumentParent) isSubject()       {}
 
-// Check asks whether a user has document#parent.
-func (r DocumentParent) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "parent", Object: r.object.String()}
+// Relation returns "parent", for requests that you write yourself.
+func (DocumentParent) Relation() string { return "parent" }
+
+// Check asks whether a user has document#parent. Conditions that it
+// depends on can need parameters.
+func (r DocumentParent) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "parent", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentParent asks which objects a user has document#parent on.
-func ListDocumentParent(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "parent", Type: "document"}
+// ListDocumentParent asks which objects a user has document#parent on. Conditions that it
+// depends on can need parameters.
+func ListDocumentParent(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "parent", Type: "document", Context: merge(context)}
 }
 
-// DocumentParentUser is a user that can be assigned document#parent.
+// DocumentParentUser is a user that can be assigned document#parent:
+// Folder.
 type DocumentParentUser interface {
 	Subject
 	isDocumentParentUser()
@@ -166,12 +199,14 @@ type DocumentParentUser interface {
 
 func (Folder) isDocumentParentUser() {}
 
-// Tuple assigns document#parent to a user.
+// Tuple assigns document#parent to a user:
+// Folder.
 func (r DocumentParent) Tuple(user DocumentParentUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "parent", Object: r.object.String()}
 }
 
-// Delete removes document#parent from a user.
+// Delete removes document#parent from a user:
+// Folder.
 func (r DocumentParent) Delete(user DocumentParentUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "parent", Object: r.object.String()}
 }
@@ -184,17 +219,23 @@ func (o Document) TempViewer() DocumentTempViewer { return DocumentTempViewer{o}
 func (r DocumentTempViewer) String() string { return r.object.String() + "#temp_viewer" }
 func (DocumentTempViewer) isSubject()       {}
 
-// Check asks whether a user has document#temp_viewer.
-func (r DocumentTempViewer) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "temp_viewer", Object: r.object.String()}
+// Relation returns "temp_viewer", for requests that you write yourself.
+func (DocumentTempViewer) Relation() string { return "temp_viewer" }
+
+// Check asks whether a user has document#temp_viewer. Conditions that it
+// depends on can need parameters.
+func (r DocumentTempViewer) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "temp_viewer", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentTempViewer asks which objects a user has document#temp_viewer on.
-func ListDocumentTempViewer(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "temp_viewer", Type: "document"}
+// ListDocumentTempViewer asks which objects a user has document#temp_viewer on. Conditions that it
+// depends on can need parameters.
+func ListDocumentTempViewer(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "temp_viewer", Type: "document", Context: merge(context)}
 }
 
-// DocumentTempViewerNonExpiredUser is a user that can be assigned document#temp_viewer with the condition non_expired.
+// DocumentTempViewerNonExpiredUser is a user that can be assigned document#temp_viewer with the condition non_expired:
+// User.
 type DocumentTempViewerNonExpiredUser interface {
 	Subject
 	isDocumentTempViewerNonExpiredUser()
@@ -202,7 +243,8 @@ type DocumentTempViewerNonExpiredUser interface {
 
 func (User) isDocumentTempViewerNonExpiredUser() {}
 
-// TupleWithNonExpired assigns document#temp_viewer to a user, with a condition.
+// TupleWithNonExpired assigns document#temp_viewer to a user, with a condition:
+// User.
 func (r DocumentTempViewer) TupleWithNonExpired(user DocumentTempViewerNonExpiredUser, condition NonExpired) client.ClientTupleKey {
 	return client.ClientTupleKey{
 		User:      user.String(),
@@ -212,7 +254,8 @@ func (r DocumentTempViewer) TupleWithNonExpired(user DocumentTempViewerNonExpire
 	}
 }
 
-// Delete removes document#temp_viewer from a user.
+// Delete removes document#temp_viewer from a user:
+// User.
 func (r DocumentTempViewer) Delete(user DocumentTempViewerNonExpiredUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "temp_viewer", Object: r.object.String()}
 }
@@ -225,17 +268,23 @@ func (o Document) Viewer() DocumentViewer { return DocumentViewer{o} }
 func (r DocumentViewer) String() string { return r.object.String() + "#viewer" }
 func (DocumentViewer) isSubject()       {}
 
-// Check asks whether a user has document#viewer.
-func (r DocumentViewer) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "viewer", Object: r.object.String()}
+// Relation returns "viewer", for requests that you write yourself.
+func (DocumentViewer) Relation() string { return "viewer" }
+
+// Check asks whether a user has document#viewer. Conditions that it
+// depends on can need parameters.
+func (r DocumentViewer) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "viewer", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentViewer asks which objects a user has document#viewer on.
-func ListDocumentViewer(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer", Type: "document"}
+// ListDocumentViewer asks which objects a user has document#viewer on. Conditions that it
+// depends on can need parameters.
+func ListDocumentViewer(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer", Type: "document", Context: merge(context)}
 }
 
-// DocumentViewerUser is a user that can be assigned document#viewer.
+// DocumentViewerUser is a user that can be assigned document#viewer:
+// GroupMember, User, UserWildcard.
 type DocumentViewerUser interface {
 	Subject
 	isDocumentViewerUser()
@@ -245,12 +294,16 @@ func (GroupMember) isDocumentViewerUser()  {}
 func (User) isDocumentViewerUser()         {}
 func (UserWildcard) isDocumentViewerUser() {}
 
-// Tuple assigns document#viewer to a user.
+// Tuple assigns document#viewer to a user:
+// GroupMember, User, UserWildcard.
+//
+// With a condition, use TupleWithNonExpired.
 func (r DocumentViewer) Tuple(user DocumentViewerUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "viewer", Object: r.object.String()}
 }
 
-// DocumentViewerNonExpiredUser is a user that can be assigned document#viewer with the condition non_expired.
+// DocumentViewerNonExpiredUser is a user that can be assigned document#viewer with the condition non_expired:
+// User.
 type DocumentViewerNonExpiredUser interface {
 	Subject
 	isDocumentViewerNonExpiredUser()
@@ -258,7 +311,8 @@ type DocumentViewerNonExpiredUser interface {
 
 func (User) isDocumentViewerNonExpiredUser() {}
 
-// TupleWithNonExpired assigns document#viewer to a user, with a condition.
+// TupleWithNonExpired assigns document#viewer to a user, with a condition:
+// User.
 func (r DocumentViewer) TupleWithNonExpired(user DocumentViewerNonExpiredUser, condition NonExpired) client.ClientTupleKey {
 	return client.ClientTupleKey{
 		User:      user.String(),
@@ -268,12 +322,14 @@ func (r DocumentViewer) TupleWithNonExpired(user DocumentViewerNonExpiredUser, c
 	}
 }
 
-// Delete removes document#viewer from a user.
+// Delete removes document#viewer from a user:
+// GroupMember, User, UserWildcard.
 func (r DocumentViewer) Delete(user DocumentViewerUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "viewer", Object: r.object.String()}
 }
 
-// Folder is the ID of an object of type "folder", without the type.
+// Folder is the ID of an object of type "folder", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type Folder string
 
 func (o Folder) String() string { return "folder:" + string(o) }
@@ -293,17 +349,23 @@ func (o Folder) Owner() FolderOwner { return FolderOwner{o} }
 func (r FolderOwner) String() string { return r.object.String() + "#owner" }
 func (FolderOwner) isSubject()       {}
 
-// Check asks whether a user has folder#owner.
-func (r FolderOwner) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "owner", Object: r.object.String()}
+// Relation returns "owner", for requests that you write yourself.
+func (FolderOwner) Relation() string { return "owner" }
+
+// Check asks whether a user has folder#owner. Conditions that it
+// depends on can need parameters.
+func (r FolderOwner) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "owner", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListFolderOwner asks which objects a user has folder#owner on.
-func ListFolderOwner(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "owner", Type: "folder"}
+// ListFolderOwner asks which objects a user has folder#owner on. Conditions that it
+// depends on can need parameters.
+func ListFolderOwner(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "owner", Type: "folder", Context: merge(context)}
 }
 
-// FolderOwnerUser is a user that can be assigned folder#owner.
+// FolderOwnerUser is a user that can be assigned folder#owner:
+// User.
 type FolderOwnerUser interface {
 	Subject
 	isFolderOwnerUser()
@@ -311,12 +373,14 @@ type FolderOwnerUser interface {
 
 func (User) isFolderOwnerUser() {}
 
-// Tuple assigns folder#owner to a user.
+// Tuple assigns folder#owner to a user:
+// User.
 func (r FolderOwner) Tuple(user FolderOwnerUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "owner", Object: r.object.String()}
 }
 
-// Delete removes folder#owner from a user.
+// Delete removes folder#owner from a user:
+// User.
 func (r FolderOwner) Delete(user FolderOwnerUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "owner", Object: r.object.String()}
 }
@@ -329,17 +393,23 @@ func (o Folder) Viewer() FolderViewer { return FolderViewer{o} }
 func (r FolderViewer) String() string { return r.object.String() + "#viewer" }
 func (FolderViewer) isSubject()       {}
 
-// Check asks whether a user has folder#viewer.
-func (r FolderViewer) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "viewer", Object: r.object.String()}
+// Relation returns "viewer", for requests that you write yourself.
+func (FolderViewer) Relation() string { return "viewer" }
+
+// Check asks whether a user has folder#viewer. Conditions that it
+// depends on can need parameters.
+func (r FolderViewer) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "viewer", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListFolderViewer asks which objects a user has folder#viewer on.
-func ListFolderViewer(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer", Type: "folder"}
+// ListFolderViewer asks which objects a user has folder#viewer on. Conditions that it
+// depends on can need parameters.
+func ListFolderViewer(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer", Type: "folder", Context: merge(context)}
 }
 
-// FolderViewerUser is a user that can be assigned folder#viewer.
+// FolderViewerUser is a user that can be assigned folder#viewer:
+// GroupMember, User.
 type FolderViewerUser interface {
 	Subject
 	isFolderViewerUser()
@@ -348,17 +418,20 @@ type FolderViewerUser interface {
 func (GroupMember) isFolderViewerUser() {}
 func (User) isFolderViewerUser()        {}
 
-// Tuple assigns folder#viewer to a user.
+// Tuple assigns folder#viewer to a user:
+// GroupMember, User.
 func (r FolderViewer) Tuple(user FolderViewerUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "viewer", Object: r.object.String()}
 }
 
-// Delete removes folder#viewer from a user.
+// Delete removes folder#viewer from a user:
+// GroupMember, User.
 func (r FolderViewer) Delete(user FolderViewerUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "viewer", Object: r.object.String()}
 }
 
-// Group is the ID of an object of type "group", without the type.
+// Group is the ID of an object of type "group", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type Group string
 
 func (o Group) String() string { return "group:" + string(o) }
@@ -378,17 +451,23 @@ func (o Group) Member() GroupMember { return GroupMember{o} }
 func (r GroupMember) String() string { return r.object.String() + "#member" }
 func (GroupMember) isSubject()       {}
 
-// Check asks whether a user has group#member.
-func (r GroupMember) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "member", Object: r.object.String()}
+// Relation returns "member", for requests that you write yourself.
+func (GroupMember) Relation() string { return "member" }
+
+// Check asks whether a user has group#member. Conditions that it
+// depends on can need parameters.
+func (r GroupMember) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "member", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListGroupMember asks which objects a user has group#member on.
-func ListGroupMember(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "member", Type: "group"}
+// ListGroupMember asks which objects a user has group#member on. Conditions that it
+// depends on can need parameters.
+func ListGroupMember(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "member", Type: "group", Context: merge(context)}
 }
 
-// GroupMemberUser is a user that can be assigned group#member.
+// GroupMemberUser is a user that can be assigned group#member:
+// GroupMember, User.
 type GroupMemberUser interface {
 	Subject
 	isGroupMemberUser()
@@ -397,17 +476,20 @@ type GroupMemberUser interface {
 func (GroupMember) isGroupMemberUser() {}
 func (User) isGroupMemberUser()        {}
 
-// Tuple assigns group#member to a user.
+// Tuple assigns group#member to a user:
+// GroupMember, User.
 func (r GroupMember) Tuple(user GroupMemberUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "member", Object: r.object.String()}
 }
 
-// Delete removes group#member from a user.
+// Delete removes group#member from a user:
+// GroupMember, User.
 func (r GroupMember) Delete(user GroupMemberUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "member", Object: r.object.String()}
 }
 
-// User is the ID of an object of type "user", without the type.
+// User is the ID of an object of type "user", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type User string
 
 func (o User) String() string { return "user:" + string(o) }
@@ -460,6 +542,8 @@ func (c NonExpired) Context() *map[string]any {
 	return &context
 }
 
+func (NonExpired) isParameters() {}
+
 func parseID(object, prefix string) (string, error) {
 	id, ok := strings.CutPrefix(object, prefix)
 	if !ok || id == "" || id == "*" || strings.ContainsAny(id, ":# ") ||
@@ -468,6 +552,39 @@ func parseID(object, prefix string) (string, error) {
 	}
 
 	return id, nil
+}
+
+// BatchCheckItem turns a check into an item for BatchCheck. Each item needs its own ID.
+func BatchCheckItem(id string, check client.ClientCheckRequest) client.ClientBatchCheckItem {
+	return client.ClientBatchCheckItem{
+		User:             check.User,
+		Relation:         check.Relation,
+		Object:           check.Object,
+		CorrelationId:    id,
+		ContextualTuples: check.ContextualTuples,
+		Context:          check.Context,
+	}
+}
+
+// parameters is any of the conditions.
+type parameters interface {
+	Context() *map[string]any
+	isParameters()
+}
+
+func merge(conditions []parameters) *map[string]any {
+	if len(conditions) == 0 {
+		return nil
+	}
+
+	context := map[string]any{}
+	for _, c := range conditions {
+		if c != nil {
+			maps.Copy(context, *c.Context())
+		}
+	}
+
+	return &context
 }
 
 // timestamp cuts the time zone offset to whole minutes, because encoding/json

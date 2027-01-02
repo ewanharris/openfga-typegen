@@ -17,5 +17,6 @@ func main() {
 	doc.TempViewer().Tuple(fga.User("anne"))                                  // error: needs a condition
 	doc.Viewer().TupleWithNonExpired(fga.UserWildcard{}, fga.NonExpired{})    // error: no wildcard with this condition
 	doc.Viewer().TupleWithNonExpired(fga.User("a"), fga.NonExpired{Until: 1}) // error: no such parameter
+	doc.CanView().Check(fga.User("a"), fga.User("b"))                         // error: not a condition
 	doc.CanView().Check("user:anne")                                          // error: plain string
 }

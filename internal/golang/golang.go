@@ -85,7 +85,13 @@ func (g *generator) imports(out *bytes.Buffer) {
 	out.WriteString("import (\n")
 
 	if len(g.model.Types) > 0 {
-		out.WriteString("\"fmt\"\n\"strings\"\n\"unicode\"\n\"unicode/utf8\"\n")
+		out.WriteString("\"fmt\"\n")
+
+		if g.takesContext() {
+			out.WriteString("\"maps\"\n")
+		}
+
+		out.WriteString("\"strings\"\n\"unicode\"\n\"unicode/utf8\"\n")
 	}
 
 	if g.usesTime {
@@ -108,7 +114,8 @@ func (g *generator) imports(out *bytes.Buffer) {
 func (g *generator) objectType(t ir.Type) {
 	name := g.names.types[t.Name]
 
-	g.printf("// %s is the ID of an object of type %q, without the type.\n", name, t.Name)
+	g.printf("// %s is the ID of an object of type %q, without the type. String and the %%s\n", name, t.Name)
+	g.printf("// and %%v formats add the type. For only the ID, use string(o).\n")
 	g.printf("type %s string\n\n", name)
 	g.printf("func (o %s) String() string { return %q + string(o) }\n", name, t.Name+":")
 	g.printf("func (%s) isSubject() {}\n\n", name)
@@ -142,17 +149,32 @@ func (g *generator) relation(t ir.Type, r ir.Relation) {
 	g.printf("func (o %s) %s() %s { return %s{o} }\n\n", object, n.method, n.typ, n.typ)
 	g.printf("func (r %s) String() string { return r.object.String() + %q }\n", n.typ, "#"+r.Name)
 	g.printf("func (%s) isSubject() {}\n\n", n.typ)
+	g.printf("// Relation returns %q, for requests that you write yourself.\n", r.Name)
+	g.printf("func (%s) Relation() string { return %q }\n\n", n.typ, r.Name)
 
-	g.printf("// Check asks whether a user has %s.\n", full)
-	g.printf("func (r %s) Check(user Subject) client.ClientCheckRequest {\n", n.typ)
-	g.printf("return client.ClientCheckRequest{User: user.String(), Relation: %q, Object: r.object.String()}\n}\n\n", r.Name)
+	var param, field string
+	if g.takesContext() {
+		param, field = ", context ...parameters", ", Context: merge(context)"
+	}
 
-	g.printf("// %s asks which objects a user has %s on.\n", n.list, full)
-	g.printf("func %s(user Subject) client.ClientListObjectsRequest {\n", n.list)
-	g.printf("return client.ClientListObjectsRequest{User: user.String(), Relation: %q, Type: %q}\n}\n\n", r.Name, t.Name)
+	g.printf("// Check asks whether a user has %s.%s\n", full, g.contextDoc())
+	g.printf("func (r %s) Check(user Subject%s) client.ClientCheckRequest {\n", n.typ, param)
+	g.printf("return client.ClientCheckRequest{User: user.String(), Relation: %q, Object: r.object.String()%s}\n}\n\n", r.Name, field)
+
+	g.printf("// %s asks which objects a user has %s on.%s\n", n.list, full, g.contextDoc())
+	g.printf("func %s(user Subject%s) client.ClientListObjectsRequest {\n", n.list, param)
+	g.printf("return client.ClientListObjectsRequest{User: user.String(), Relation: %q, Type: %q%s}\n}\n\n", r.Name, t.Name, field)
 
 	if len(r.AllowedUsers) == 0 {
 		return
+	}
+
+	var conditions []string
+
+	for _, group := range n.groups {
+		if group.kind == conditionUsers {
+			conditions = append(conditions, "TupleWith"+g.names.conditions[group.condition])
+		}
 	}
 
 	for _, group := range n.groups {
@@ -162,7 +184,12 @@ func (g *generator) relation(t ir.Type, r ir.Relation) {
 
 		switch group.kind {
 		case plainUsers:
-			g.printf("// Tuple assigns %s to a user.\n", full)
+			g.printf("// Tuple assigns %s to a user:\n// %s.\n", full, strings.Join(group.users, ", "))
+
+			if len(conditions) > 0 {
+				g.printf("//\n// With a condition, use %s.\n", strings.Join(conditions, " or "))
+			}
+
 			g.printf("func (r %s) Tuple(user %s) client.ClientTupleKey {\n", n.typ, group.name)
 			g.printf("return client.ClientTupleKey{User: user.String(), Relation: %q, Object: r.object.String()}\n}\n\n", r.Name)
 
@@ -170,18 +197,32 @@ func (g *generator) relation(t ir.Type, r ir.Relation) {
 			g.usesCondition = true
 			condition := g.names.conditions[group.condition]
 
-			g.printf("// TupleWith%s assigns %s to a user, with a condition.\n", condition, full)
+			g.printf("// TupleWith%s assigns %s to a user, with a condition:\n// %s.\n", condition, full, strings.Join(group.users, ", "))
 			g.printf("func (r %s) TupleWith%s(user %s, condition %s) client.ClientTupleKey {\n",
 				n.typ, condition, group.name, condition)
 			g.printf("return client.ClientTupleKey{\nUser: user.String(),\nRelation: %q,\nObject: r.object.String(),\n", r.Name)
 			g.printf("Condition: &openfga.RelationshipCondition{Name: %q, Context: condition.Context()},\n}\n}\n\n", group.condition)
 
 		case allUsers:
-			g.printf("// Delete removes %s from a user.\n", full)
+			g.printf("// Delete removes %s from a user:\n// %s.\n", full, strings.Join(group.users, ", "))
 			g.printf("func (r %s) Delete(user %s) client.ClientTupleKeyWithoutCondition {\n", n.typ, group.name)
 			g.printf("return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: %q, Object: r.object.String()}\n}\n\n", r.Name)
 		}
 	}
+}
+
+// takesContext reports whether checks can need parameters that the model
+// declares. Those of inline expressions aren't in the model.
+func (g *generator) takesContext() bool {
+	return g.usesClient && len(g.model.Conditions) > 0
+}
+
+func (g *generator) contextDoc() string {
+	if !g.takesContext() {
+		return ""
+	}
+
+	return " Conditions that it\n// depends on can need parameters."
 }
 
 func (g *generator) userInterface(relation string, group userGroup) {
@@ -190,7 +231,7 @@ func (g *generator) userInterface(relation string, group userGroup) {
 		what += " with the condition " + group.condition
 	}
 
-	g.printf("// %s is a user that %s.\n", group.name, what)
+	g.printf("// %s is a user that %s:\n// %s.\n", group.name, what, strings.Join(group.users, ", "))
 	g.printf("type %s interface {\nSubject\nis%s()\n}\n\n", group.name, group.name)
 
 	for _, user := range group.users {
@@ -238,6 +279,7 @@ func (g *generator) condition(c ir.Condition) error {
 	g.printf("}\n\n")
 	g.printf("// Context returns the parameters that are set, for the context of a request.\n")
 	g.printf("func (c %s) Context() *map[string]any {\ncontext := map[string]any{}\n%sreturn &context\n}\n\n", name, set)
+	g.printf("func (%s) isParameters() {}\n\n", name)
 
 	return nil
 }
@@ -270,6 +312,46 @@ func (g *generator) helpers() {
 	return id, nil
 }
 `)
+
+	if g.usesClient {
+		g.printf("\n// %s turns a check into an item for BatchCheck. Each item needs its own ID.\n", g.names.batchCheckItem)
+		g.printf("func %s(id string, check client.ClientCheckRequest) client.ClientBatchCheckItem {\n", g.names.batchCheckItem)
+		g.body.WriteString(`return client.ClientBatchCheckItem{
+		User:             check.User,
+		Relation:         check.Relation,
+		Object:           check.Object,
+		CorrelationId:    id,
+		ContextualTuples: check.ContextualTuples,
+		Context:          check.Context,
+	}
+}
+`)
+	}
+
+	if g.takesContext() {
+		g.body.WriteString(`
+// parameters is any of the conditions.
+type parameters interface {
+	Context() *map[string]any
+	isParameters()
+}
+
+func merge(conditions []parameters) *map[string]any {
+	if len(conditions) == 0 {
+		return nil
+	}
+
+	context := map[string]any{}
+	for _, c := range conditions {
+		if c != nil {
+			maps.Copy(context, *c.Context())
+		}
+	}
+
+	return &context
+}
+`)
+	}
 
 	if g.usesTimestamp {
 		g.body.WriteString(`

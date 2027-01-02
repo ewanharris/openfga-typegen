@@ -4,6 +4,7 @@ package names
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 	"unicode"
@@ -19,7 +20,8 @@ type Subject interface {
 	isSubject()
 }
 
-// Document is the ID of an object of type "document", without the type.
+// Document is the ID of an object of type "document", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type Document string
 
 func (o Document) String() string { return "document:" + string(o) }
@@ -39,14 +41,19 @@ func (o Document) CanViewV2() DocumentCanViewV2 { return DocumentCanViewV2{o} }
 func (r DocumentCanViewV2) String() string { return r.object.String() + "#can-view.v2" }
 func (DocumentCanViewV2) isSubject()       {}
 
-// Check asks whether a user has document#can-view.v2.
-func (r DocumentCanViewV2) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "can-view.v2", Object: r.object.String()}
+// Relation returns "can-view.v2", for requests that you write yourself.
+func (DocumentCanViewV2) Relation() string { return "can-view.v2" }
+
+// Check asks whether a user has document#can-view.v2. Conditions that it
+// depends on can need parameters.
+func (r DocumentCanViewV2) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "can-view.v2", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentCanViewV2 asks which objects a user has document#can-view.v2 on.
-func ListDocumentCanViewV2(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "can-view.v2", Type: "document"}
+// ListDocumentCanViewV2 asks which objects a user has document#can-view.v2 on. Conditions that it
+// depends on can need parameters.
+func ListDocumentCanViewV2(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "can-view.v2", Type: "document", Context: merge(context)}
 }
 
 // DocumentMfa is the relation document#mfa. As a user, it means everyone who has it.
@@ -57,17 +64,23 @@ func (o Document) Mfa() DocumentMfa { return DocumentMfa{o} }
 func (r DocumentMfa) String() string { return r.object.String() + "#mfa" }
 func (DocumentMfa) isSubject()       {}
 
-// Check asks whether a user has document#mfa.
-func (r DocumentMfa) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "mfa", Object: r.object.String()}
+// Relation returns "mfa", for requests that you write yourself.
+func (DocumentMfa) Relation() string { return "mfa" }
+
+// Check asks whether a user has document#mfa. Conditions that it
+// depends on can need parameters.
+func (r DocumentMfa) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "mfa", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentMfa asks which objects a user has document#mfa on.
-func ListDocumentMfa(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "mfa", Type: "document"}
+// ListDocumentMfa asks which objects a user has document#mfa on. Conditions that it
+// depends on can need parameters.
+func ListDocumentMfa(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "mfa", Type: "document", Context: merge(context)}
 }
 
-// DocumentMfaUser is a user that can be assigned document#mfa.
+// DocumentMfaUser is a user that can be assigned document#mfa:
+// User.
 type DocumentMfaUser interface {
 	Subject
 	isDocumentMfaUser()
@@ -75,12 +88,14 @@ type DocumentMfaUser interface {
 
 func (User) isDocumentMfaUser() {}
 
-// Tuple assigns document#mfa to a user.
+// Tuple assigns document#mfa to a user:
+// User.
 func (r DocumentMfa) Tuple(user DocumentMfaUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "mfa", Object: r.object.String()}
 }
 
-// Delete removes document#mfa from a user.
+// Delete removes document#mfa from a user:
+// User.
 func (r DocumentMfa) Delete(user DocumentMfaUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "mfa", Object: r.object.String()}
 }
@@ -93,17 +108,23 @@ func (o Document) Type() DocumentType { return DocumentType{o} }
 func (r DocumentType) String() string { return r.object.String() + "#type" }
 func (DocumentType) isSubject()       {}
 
-// Check asks whether a user has document#type.
-func (r DocumentType) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "type", Object: r.object.String()}
+// Relation returns "type", for requests that you write yourself.
+func (DocumentType) Relation() string { return "type" }
+
+// Check asks whether a user has document#type. Conditions that it
+// depends on can need parameters.
+func (r DocumentType) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "type", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentType asks which objects a user has document#type on.
-func ListDocumentType(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "type", Type: "document"}
+// ListDocumentType asks which objects a user has document#type on. Conditions that it
+// depends on can need parameters.
+func ListDocumentType(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "type", Type: "document", Context: merge(context)}
 }
 
-// DocumentTypeUser is a user that can be assigned document#type.
+// DocumentTypeUser is a user that can be assigned document#type:
+// ServiceAccount, Subject_.
 type DocumentTypeUser interface {
 	Subject
 	isDocumentTypeUser()
@@ -112,12 +133,14 @@ type DocumentTypeUser interface {
 func (ServiceAccount) isDocumentTypeUser() {}
 func (Subject_) isDocumentTypeUser()       {}
 
-// Tuple assigns document#type to a user.
+// Tuple assigns document#type to a user:
+// ServiceAccount, Subject_.
 func (r DocumentType) Tuple(user DocumentTypeUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "type", Object: r.object.String()}
 }
 
-// Delete removes document#type from a user.
+// Delete removes document#type from a user:
+// ServiceAccount, Subject_.
 func (r DocumentType) Delete(user DocumentTypeUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "type", Object: r.object.String()}
 }
@@ -130,17 +153,23 @@ func (o Document) Viewer() DocumentViewer_ { return DocumentViewer_{o} }
 func (r DocumentViewer_) String() string { return r.object.String() + "#viewer" }
 func (DocumentViewer_) isSubject()       {}
 
-// Check asks whether a user has document#viewer.
-func (r DocumentViewer_) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "viewer", Object: r.object.String()}
+// Relation returns "viewer", for requests that you write yourself.
+func (DocumentViewer_) Relation() string { return "viewer" }
+
+// Check asks whether a user has document#viewer. Conditions that it
+// depends on can need parameters.
+func (r DocumentViewer_) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "viewer", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentViewer_ asks which objects a user has document#viewer on.
-func ListDocumentViewer_(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer", Type: "document"}
+// ListDocumentViewer_ asks which objects a user has document#viewer on. Conditions that it
+// depends on can need parameters.
+func ListDocumentViewer_(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer", Type: "document", Context: merge(context)}
 }
 
-// DocumentViewer_User is a user that can be assigned document#viewer.
+// DocumentViewer_User is a user that can be assigned document#viewer:
+// DocumentViewer, DocumentViewer_.
 type DocumentViewer_User interface {
 	Subject
 	isDocumentViewer_User()
@@ -149,12 +178,16 @@ type DocumentViewer_User interface {
 func (DocumentViewer) isDocumentViewer_User()  {}
 func (DocumentViewer_) isDocumentViewer_User() {}
 
-// Tuple assigns document#viewer to a user.
+// Tuple assigns document#viewer to a user:
+// DocumentViewer, DocumentViewer_.
+//
+// With a condition, use TupleWithAllTypes or TupleWithContext.
 func (r DocumentViewer_) Tuple(user DocumentViewer_User) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "viewer", Object: r.object.String()}
 }
 
-// DocumentViewer_AllTypesUser is a user that can be assigned document#viewer with the condition all_types.
+// DocumentViewer_AllTypesUser is a user that can be assigned document#viewer with the condition all_types:
+// UserWildcard.
 type DocumentViewer_AllTypesUser interface {
 	Subject
 	isDocumentViewer_AllTypesUser()
@@ -162,7 +195,8 @@ type DocumentViewer_AllTypesUser interface {
 
 func (UserWildcard) isDocumentViewer_AllTypesUser() {}
 
-// TupleWithAllTypes assigns document#viewer to a user, with a condition.
+// TupleWithAllTypes assigns document#viewer to a user, with a condition:
+// UserWildcard.
 func (r DocumentViewer_) TupleWithAllTypes(user DocumentViewer_AllTypesUser, condition AllTypes) client.ClientTupleKey {
 	return client.ClientTupleKey{
 		User:      user.String(),
@@ -172,7 +206,8 @@ func (r DocumentViewer_) TupleWithAllTypes(user DocumentViewer_AllTypesUser, con
 	}
 }
 
-// DocumentViewer_ContextUser is a user that can be assigned document#viewer with the condition context.
+// DocumentViewer_ContextUser is a user that can be assigned document#viewer with the condition context:
+// User.
 type DocumentViewer_ContextUser interface {
 	Subject
 	isDocumentViewer_ContextUser()
@@ -180,7 +215,8 @@ type DocumentViewer_ContextUser interface {
 
 func (User) isDocumentViewer_ContextUser() {}
 
-// TupleWithContext assigns document#viewer to a user, with a condition.
+// TupleWithContext assigns document#viewer to a user, with a condition:
+// User.
 func (r DocumentViewer_) TupleWithContext(user DocumentViewer_ContextUser, condition Context) client.ClientTupleKey {
 	return client.ClientTupleKey{
 		User:      user.String(),
@@ -190,7 +226,8 @@ func (r DocumentViewer_) TupleWithContext(user DocumentViewer_ContextUser, condi
 	}
 }
 
-// DocumentViewer_AnyUser is a user that can be assigned document#viewer.
+// DocumentViewer_AnyUser is a user that can be assigned document#viewer:
+// DocumentViewer, DocumentViewer_, User, UserWildcard.
 type DocumentViewer_AnyUser interface {
 	Subject
 	isDocumentViewer_AnyUser()
@@ -201,7 +238,8 @@ func (DocumentViewer_) isDocumentViewer_AnyUser() {}
 func (User) isDocumentViewer_AnyUser()            {}
 func (UserWildcard) isDocumentViewer_AnyUser()    {}
 
-// Delete removes document#viewer from a user.
+// Delete removes document#viewer from a user:
+// DocumentViewer, DocumentViewer_, User, UserWildcard.
 func (r DocumentViewer_) Delete(user DocumentViewer_AnyUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "viewer", Object: r.object.String()}
 }
@@ -214,17 +252,23 @@ func (o Document) ViewerUser() DocumentViewerUser { return DocumentViewerUser{o}
 func (r DocumentViewerUser) String() string { return r.object.String() + "#viewer_user" }
 func (DocumentViewerUser) isSubject()       {}
 
-// Check asks whether a user has document#viewer_user.
-func (r DocumentViewerUser) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "viewer_user", Object: r.object.String()}
+// Relation returns "viewer_user", for requests that you write yourself.
+func (DocumentViewerUser) Relation() string { return "viewer_user" }
+
+// Check asks whether a user has document#viewer_user. Conditions that it
+// depends on can need parameters.
+func (r DocumentViewerUser) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "viewer_user", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListDocumentViewerUser asks which objects a user has document#viewer_user on.
-func ListDocumentViewerUser(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer_user", Type: "document"}
+// ListDocumentViewerUser asks which objects a user has document#viewer_user on. Conditions that it
+// depends on can need parameters.
+func ListDocumentViewerUser(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "viewer_user", Type: "document", Context: merge(context)}
 }
 
-// DocumentViewerUserInlineExpressionUser is a user that can be assigned document#viewer_user with the condition $expression.
+// DocumentViewerUserInlineExpressionUser is a user that can be assigned document#viewer_user with the condition $expression:
+// User.
 type DocumentViewerUserInlineExpressionUser interface {
 	Subject
 	isDocumentViewerUserInlineExpressionUser()
@@ -232,7 +276,8 @@ type DocumentViewerUserInlineExpressionUser interface {
 
 func (User) isDocumentViewerUserInlineExpressionUser() {}
 
-// TupleWithInlineExpression assigns document#viewer_user to a user, with a condition.
+// TupleWithInlineExpression assigns document#viewer_user to a user, with a condition:
+// User.
 func (r DocumentViewerUser) TupleWithInlineExpression(user DocumentViewerUserInlineExpressionUser, condition InlineExpression) client.ClientTupleKey {
 	return client.ClientTupleKey{
 		User:      user.String(),
@@ -242,12 +287,14 @@ func (r DocumentViewerUser) TupleWithInlineExpression(user DocumentViewerUserInl
 	}
 }
 
-// Delete removes document#viewer_user from a user.
+// Delete removes document#viewer_user from a user:
+// User.
 func (r DocumentViewerUser) Delete(user DocumentViewerUserInlineExpressionUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "viewer_user", Object: r.object.String()}
 }
 
-// DocumentViewer is the ID of an object of type "document_viewer", without the type.
+// DocumentViewer is the ID of an object of type "document_viewer", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type DocumentViewer string
 
 func (o DocumentViewer) String() string { return "document_viewer:" + string(o) }
@@ -259,7 +306,8 @@ func ParseDocumentViewer(object string) (DocumentViewer, error) {
 	return DocumentViewer(id), err
 }
 
-// ServiceAccount is the ID of an object of type "service-account", without the type.
+// ServiceAccount is the ID of an object of type "service-account", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type ServiceAccount string
 
 func (o ServiceAccount) String() string { return "service-account:" + string(o) }
@@ -279,17 +327,23 @@ func (o ServiceAccount) String_() ServiceAccountString_ { return ServiceAccountS
 func (r ServiceAccountString_) String() string { return r.object.String() + "#string" }
 func (ServiceAccountString_) isSubject()       {}
 
-// Check asks whether a user has service-account#string.
-func (r ServiceAccountString_) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "string", Object: r.object.String()}
+// Relation returns "string", for requests that you write yourself.
+func (ServiceAccountString_) Relation() string { return "string" }
+
+// Check asks whether a user has service-account#string. Conditions that it
+// depends on can need parameters.
+func (r ServiceAccountString_) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "string", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListServiceAccountString_ asks which objects a user has service-account#string on.
-func ListServiceAccountString_(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "string", Type: "service-account"}
+// ListServiceAccountString_ asks which objects a user has service-account#string on. Conditions that it
+// depends on can need parameters.
+func ListServiceAccountString_(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "string", Type: "service-account", Context: merge(context)}
 }
 
-// ServiceAccountString_User is a user that can be assigned service-account#string.
+// ServiceAccountString_User is a user that can be assigned service-account#string:
+// User.
 type ServiceAccountString_User interface {
 	Subject
 	isServiceAccountString_User()
@@ -297,17 +351,20 @@ type ServiceAccountString_User interface {
 
 func (User) isServiceAccountString_User() {}
 
-// Tuple assigns service-account#string to a user.
+// Tuple assigns service-account#string to a user:
+// User.
 func (r ServiceAccountString_) Tuple(user ServiceAccountString_User) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "string", Object: r.object.String()}
 }
 
-// Delete removes service-account#string from a user.
+// Delete removes service-account#string from a user:
+// User.
 func (r ServiceAccountString_) Delete(user ServiceAccountString_User) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "string", Object: r.object.String()}
 }
 
-// Subject_ is the ID of an object of type "subject", without the type.
+// Subject_ is the ID of an object of type "subject", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type Subject_ string
 
 func (o Subject_) String() string { return "subject:" + string(o) }
@@ -319,7 +376,8 @@ func ParseSubject_(object string) (Subject_, error) {
 	return Subject_(id), err
 }
 
-// Team is the ID of an object of type "team", without the type.
+// Team is the ID of an object of type "team", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type Team string
 
 func (o Team) String() string { return "team:" + string(o) }
@@ -339,17 +397,23 @@ func (o Team) MemberAdmin() Team_MemberAdmin { return Team_MemberAdmin{o} }
 func (r Team_MemberAdmin) String() string { return r.object.String() + "#member_admin" }
 func (Team_MemberAdmin) isSubject()       {}
 
-// Check asks whether a user has team#member_admin.
-func (r Team_MemberAdmin) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "member_admin", Object: r.object.String()}
+// Relation returns "member_admin", for requests that you write yourself.
+func (Team_MemberAdmin) Relation() string { return "member_admin" }
+
+// Check asks whether a user has team#member_admin. Conditions that it
+// depends on can need parameters.
+func (r Team_MemberAdmin) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "member_admin", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListTeam_MemberAdmin asks which objects a user has team#member_admin on.
-func ListTeam_MemberAdmin(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "member_admin", Type: "team"}
+// ListTeam_MemberAdmin asks which objects a user has team#member_admin on. Conditions that it
+// depends on can need parameters.
+func ListTeam_MemberAdmin(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "member_admin", Type: "team", Context: merge(context)}
 }
 
-// Team_MemberAdminUser is a user that can be assigned team#member_admin.
+// Team_MemberAdminUser is a user that can be assigned team#member_admin:
+// Team_MemberAdmin, User.
 type Team_MemberAdminUser interface {
 	Subject
 	isTeam_MemberAdminUser()
@@ -358,17 +422,20 @@ type Team_MemberAdminUser interface {
 func (Team_MemberAdmin) isTeam_MemberAdminUser() {}
 func (User) isTeam_MemberAdminUser()             {}
 
-// Tuple assigns team#member_admin to a user.
+// Tuple assigns team#member_admin to a user:
+// Team_MemberAdmin, User.
 func (r Team_MemberAdmin) Tuple(user Team_MemberAdminUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "member_admin", Object: r.object.String()}
 }
 
-// Delete removes team#member_admin from a user.
+// Delete removes team#member_admin from a user:
+// Team_MemberAdmin, User.
 func (r Team_MemberAdmin) Delete(user Team_MemberAdminUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "member_admin", Object: r.object.String()}
 }
 
-// TeamMember is the ID of an object of type "team_member", without the type.
+// TeamMember is the ID of an object of type "team_member", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type TeamMember string
 
 func (o TeamMember) String() string { return "team_member:" + string(o) }
@@ -388,17 +455,23 @@ func (o TeamMember) Admin() TeamMember_Admin { return TeamMember_Admin{o} }
 func (r TeamMember_Admin) String() string { return r.object.String() + "#admin" }
 func (TeamMember_Admin) isSubject()       {}
 
-// Check asks whether a user has team_member#admin.
-func (r TeamMember_Admin) Check(user Subject) client.ClientCheckRequest {
-	return client.ClientCheckRequest{User: user.String(), Relation: "admin", Object: r.object.String()}
+// Relation returns "admin", for requests that you write yourself.
+func (TeamMember_Admin) Relation() string { return "admin" }
+
+// Check asks whether a user has team_member#admin. Conditions that it
+// depends on can need parameters.
+func (r TeamMember_Admin) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "admin", Object: r.object.String(), Context: merge(context)}
 }
 
-// ListTeamMember_Admin asks which objects a user has team_member#admin on.
-func ListTeamMember_Admin(user Subject) client.ClientListObjectsRequest {
-	return client.ClientListObjectsRequest{User: user.String(), Relation: "admin", Type: "team_member"}
+// ListTeamMember_Admin asks which objects a user has team_member#admin on. Conditions that it
+// depends on can need parameters.
+func ListTeamMember_Admin(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "admin", Type: "team_member", Context: merge(context)}
 }
 
-// TeamMember_AdminUser is a user that can be assigned team_member#admin.
+// TeamMember_AdminUser is a user that can be assigned team_member#admin:
+// Team_MemberAdmin, User.
 type TeamMember_AdminUser interface {
 	Subject
 	isTeamMember_AdminUser()
@@ -407,17 +480,20 @@ type TeamMember_AdminUser interface {
 func (Team_MemberAdmin) isTeamMember_AdminUser() {}
 func (User) isTeamMember_AdminUser()             {}
 
-// Tuple assigns team_member#admin to a user.
+// Tuple assigns team_member#admin to a user:
+// Team_MemberAdmin, User.
 func (r TeamMember_Admin) Tuple(user TeamMember_AdminUser) client.ClientTupleKey {
 	return client.ClientTupleKey{User: user.String(), Relation: "admin", Object: r.object.String()}
 }
 
-// Delete removes team_member#admin from a user.
+// Delete removes team_member#admin from a user:
+// Team_MemberAdmin, User.
 func (r TeamMember_Admin) Delete(user TeamMember_AdminUser) client.ClientTupleKeyWithoutCondition {
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "admin", Object: r.object.String()}
 }
 
-// User is the ID of an object of type "user", without the type.
+// User is the ID of an object of type "user", without the type. String and the %s
+// and %v formats add the type. For only the ID, use string(o).
 type User string
 
 func (o User) String() string { return "user:" + string(o) }
@@ -502,6 +578,8 @@ func (c AllTypes) Context() *map[string]any {
 	return &context
 }
 
+func (AllTypes) isParameters() {}
+
 // Context holds parameters of the condition context.
 // Any that are nil have to come from the other side: the tuple or the check.
 type Context struct {
@@ -516,6 +594,8 @@ func (c Context) Context() *map[string]any {
 	}
 	return &context
 }
+
+func (Context) isParameters() {}
 
 // InlineExpression is a condition that a tuple brings with it. The values of its
 // parameters come from the context of the check.
@@ -541,6 +621,39 @@ func parseID(object, prefix string) (string, error) {
 	}
 
 	return id, nil
+}
+
+// BatchCheckItem turns a check into an item for BatchCheck. Each item needs its own ID.
+func BatchCheckItem(id string, check client.ClientCheckRequest) client.ClientBatchCheckItem {
+	return client.ClientBatchCheckItem{
+		User:             check.User,
+		Relation:         check.Relation,
+		Object:           check.Object,
+		CorrelationId:    id,
+		ContextualTuples: check.ContextualTuples,
+		Context:          check.Context,
+	}
+}
+
+// parameters is any of the conditions.
+type parameters interface {
+	Context() *map[string]any
+	isParameters()
+}
+
+func merge(conditions []parameters) *map[string]any {
+	if len(conditions) == 0 {
+		return nil
+	}
+
+	context := map[string]any{}
+	for _, c := range conditions {
+		if c != nil {
+			maps.Copy(context, *c.Context())
+		}
+	}
+
+	return &context
 }
 
 // timestamp cuts the time zone offset to whole minutes, because encoding/json
