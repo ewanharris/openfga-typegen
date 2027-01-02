@@ -3,14 +3,15 @@
 Types for [OpenFGA](https://openfga.dev) authorization models, straight from the `.fga` file.
 
 - **TypeScript:** [`packages/content-mapper`](packages/content-mapper/README.md)
-- **Go:** [`cmd/fga-typegen`](cmd/fga-typegen/README.md)
+- **Go:** [`fga-typegen`](cmd/fga-typegen/go.md)
+- **Python:** [`fga-typegen`](cmd/fga-typegen/python.md)
 
 ## TypeScript
 
 [`packages/content-mapper`](packages/content-mapper/README.md) is a TypeScript content mapper. It lets you import a
 `.fga` file as if it were a TypeScript module, with no generated files to commit.
 
-## Go
+## Go and Python
 
-[`cmd/fga-typegen`](cmd/fga-typegen/README.md) generates a Go package from a `.fga` file. Its types build requests for
-the official SDK, so a wrong relation or user type doesn't compile.
+[`cmd/fga-typegen`](cmd/fga-typegen/README.md) generates a file with types from a `.fga` file. They build requests for the
+official SDK, so that the compiler or type checker finds a wrong relation or user type.
