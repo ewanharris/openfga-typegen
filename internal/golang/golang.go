@@ -14,11 +14,8 @@ import (
 	"strings"
 
 	"github.com/ewanharris/openfga-typegen/internal/ir"
+	"github.com/ewanharris/openfga-typegen/internal/names"
 )
-
-// inlineExpression is the reserved condition name for tuples that bring their
-// own condition. Models don't declare it.
-const inlineExpression = "$expression"
 
 type Options struct {
 	Package   string // name of the generated package
@@ -31,12 +28,12 @@ func Generate(m *ir.Model, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("%q is not a valid package name", opts.Package)
 	}
 
-	names, err := assignNames(m)
+	assigned, err := assignNames(m)
 	if err != nil {
 		return nil, err
 	}
 
-	g := &generator{model: m, names: names}
+	g := &generator{model: m, names: assigned}
 	for _, t := range m.Types {
 		g.objectType(t)
 	}
@@ -47,7 +44,7 @@ func Generate(m *ir.Model, opts Options) ([]byte, error) {
 		}
 	}
 
-	if names.conditions[inlineExpression] != "" {
+	if assigned.conditions[names.InlineExpression] != "" {
 		g.inlineExpression()
 	}
 
@@ -71,7 +68,7 @@ func Generate(m *ir.Model, opts Options) ([]byte, error) {
 
 type generator struct {
 	model *ir.Model
-	names *names
+	names *goNames
 	body  bytes.Buffer
 
 	usesClient, usesCondition, usesTime, usesTimestamp bool
@@ -245,7 +242,7 @@ func (g *generator) condition(c ir.Condition) error {
 	name := g.names.conditions[c.Name]
 
 	// Context is the method below.
-	fields := newScope("Context")
+	fields := names.NewScope("Go", "Context")
 	set := &bytes.Buffer{}
 
 	g.printf("// %s holds parameters of the condition %s.\n", name, c.Name)
@@ -253,7 +250,7 @@ func (g *generator) condition(c ir.Condition) error {
 	g.printf("type %s struct {\n", name)
 
 	for _, p := range c.Parameters {
-		field, err := fields.model(exported(p.Name), fmt.Sprintf("parameter %q of condition %q", p.Name, c.Name))
+		field, err := fields.Model(names.Pascal(p.Name), fmt.Sprintf("parameter %q of condition %q", p.Name, c.Name))
 		if err != nil {
 			return err
 		}
@@ -285,7 +282,7 @@ func (g *generator) condition(c ir.Condition) error {
 }
 
 func (g *generator) inlineExpression() {
-	name := g.names.conditions[inlineExpression]
+	name := g.names.conditions[names.InlineExpression]
 
 	g.printf("// %s is a condition that a tuple brings with it. The values of its\n// parameters come from the context of the check.\n", name)
 	g.printf("type %s struct {\n", name)

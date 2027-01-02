@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const exampleFile = "../../examples/go/model.fga"
+const exampleFile = "../../examples/model.fga"
 
 func runCommand(args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
@@ -167,7 +167,8 @@ func TestUsage(t *testing.T) {
 		{[]string{"--lang", "go"}, 2, "expected one model file, got 0"},
 		{[]string{"--lang", "go", "a.fga", "b.fga"}, 2, "expected one model file, got 2"},
 		{[]string{exampleFile}, 2, "--lang is required"},
-		{[]string{"--lang", "ts", exampleFile}, 2, `unsupported language "ts" (supported: go)`},
+		{[]string{"--lang", "ts", exampleFile}, 2, `unsupported language "ts", use one of go, python`},
+		{[]string{"--lang", "python", "--package", "fga", exampleFile}, 2, "--package is only for go"},
 		{[]string{"--lang", "go", "--check", exampleFile}, 2, "--check needs the file"},
 		{[]string{"--lang", "go", "--package", "my-fga", exampleFile}, 1, `"my-fga" is not a valid package name`},
 		{[]string{"--nope", exampleFile}, 2, "unknown flag: --nope"},

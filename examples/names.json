@@ -1,0 +1,266 @@
+{
+  "schema_version": "1.1",
+  "type_definitions": [
+    {
+      "type": "user"
+    },
+    {
+      "type": "object"
+    },
+    {
+      "type": "subject"
+    },
+    {
+      "type": "service-account",
+      "relations": {
+        "string": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "string": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "document_viewer"
+    },
+    {
+      "type": "team",
+      "relations": {
+        "member_admin": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "member_admin": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              },
+              {
+                "type": "team",
+                "relation": "member_admin"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "team_member",
+      "relations": {
+        "admin": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "admin": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              },
+              {
+                "type": "team",
+                "relation": "member_admin"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "document",
+      "relations": {
+        "__private": {
+          "this": {}
+        },
+        "can-view.v2": {
+          "intersection": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "viewer"
+                }
+              },
+              {
+                "computedUserset": {
+                  "relation": "mfa"
+                }
+              }
+            ]
+          }
+        },
+        "class": {
+          "this": {}
+        },
+        "id": {
+          "this": {}
+        },
+        "mfa": {
+          "this": {}
+        },
+        "type": {
+          "this": {}
+        },
+        "viewer": {
+          "this": {}
+        },
+        "viewer_user": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "__private": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "can-view.v2": {},
+          "class": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "id": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "mfa": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "type": {
+            "directly_related_user_types": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "subject"
+              },
+              {
+                "type": "service-account"
+              }
+            ]
+          },
+          "viewer": {
+            "directly_related_user_types": [
+              {
+                "type": "document_viewer"
+              },
+              {
+                "type": "document",
+                "relation": "viewer"
+              },
+              {
+                "type": "user",
+                "wildcard": {},
+                "condition": "all_types"
+              },
+              {
+                "type": "user",
+                "condition": "context"
+              }
+            ]
+          },
+          "viewer_user": {
+            "directly_related_user_types": [
+              {
+                "type": "user",
+                "condition": "$expression"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "conditions": {
+    "all_types": {
+      "name": "all_types",
+      "expression": "b && ld[0] == d && m[\"x\"] == d && f > 0.5 && i == 9007199254740993 && li[0] == i && ip.in_cidr(\"10.0.0.0/8\") && s == \"s\" && t > timestamp(\"2020-01-01T00:00:00Z\") && u == 18446744073709551615u",
+      "parameters": {
+        "b": {
+          "type_name": "TYPE_NAME_BOOL"
+        },
+        "d": {
+          "type_name": "TYPE_NAME_DURATION"
+        },
+        "f": {
+          "type_name": "TYPE_NAME_DOUBLE"
+        },
+        "i": {
+          "type_name": "TYPE_NAME_INT"
+        },
+        "ip": {
+          "type_name": "TYPE_NAME_IPADDRESS"
+        },
+        "ld": {
+          "type_name": "TYPE_NAME_LIST",
+          "generic_types": [
+            {
+              "type_name": "TYPE_NAME_DURATION"
+            }
+          ]
+        },
+        "li": {
+          "type_name": "TYPE_NAME_LIST",
+          "generic_types": [
+            {
+              "type_name": "TYPE_NAME_INT"
+            }
+          ]
+        },
+        "m": {
+          "type_name": "TYPE_NAME_MAP",
+          "generic_types": [
+            {
+              "type_name": "TYPE_NAME_DURATION"
+            }
+          ]
+        },
+        "s": {
+          "type_name": "TYPE_NAME_STRING"
+        },
+        "t": {
+          "type_name": "TYPE_NAME_TIMESTAMP"
+        },
+        "u": {
+          "type_name": "TYPE_NAME_UINT"
+        }
+      }
+    },
+    "context": {
+      "name": "context",
+      "expression": "class == \"a\" && context == \"yes\"",
+      "parameters": {
+        "class": {
+          "type_name": "TYPE_NAME_STRING"
+        },
+        "context": {
+          "type_name": "TYPE_NAME_STRING"
+        }
+      }
+    }
+  }
+}

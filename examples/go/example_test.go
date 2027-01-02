@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openfga/go-sdk/client"
-	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -104,14 +103,11 @@ func newClient(t *testing.T, modelFile string) *client.OpenFgaClient {
 	require.NoError(t, err)
 	require.NoError(t, c.SetStoreId(store.Id))
 
-	dsl, err := os.ReadFile(modelFile)
-	require.NoError(t, err)
-
-	modelJSON, err := transformer.TransformDSLToJSON(string(dsl))
+	modelJSON, err := os.ReadFile(modelFile)
 	require.NoError(t, err)
 
 	var model client.ClientWriteAuthorizationModelRequest
-	require.NoError(t, json.Unmarshal([]byte(modelJSON), &model))
+	require.NoError(t, json.Unmarshal(modelJSON, &model))
 
 	_, err = c.WriteAuthorizationModel(t.Context()).Body(model).Execute()
 	require.NoError(t, err)
@@ -131,7 +127,7 @@ func check(t *testing.T, c *client.OpenFgaClient, request client.ClientCheckRequ
 func TestServer(t *testing.T) {
 	t.Parallel()
 
-	c := newClient(t, "model.fga")
+	c := newClient(t, "../model.json")
 	doc, eng, bob := fga.Document("readme"), fga.Group("eng").Member(), fga.User("bob")
 	now := time.Now()
 
@@ -182,7 +178,7 @@ func TestServer(t *testing.T) {
 func TestServerConditionParameters(t *testing.T) {
 	t.Parallel()
 
-	c := newClient(t, "names/model.fga")
+	c := newClient(t, "../names.json")
 	viewer := names.Document("1").Viewer()
 	params := names.AllTypes{
 		B:  new(true),
@@ -208,7 +204,7 @@ func TestServerConditionParameters(t *testing.T) {
 func TestServerInlineExpression(t *testing.T) {
 	t.Parallel()
 
-	c := newClient(t, "names/model.fga")
+	c := newClient(t, "../names.json")
 	user := names.Document("1").ViewerUser()
 
 	_, err := c.WriteTuples(t.Context()).Body(client.ClientWriteTuplesBody{
