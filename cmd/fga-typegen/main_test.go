@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const exampleFile = "../../examples/go/model.fga"
+const exampleFile = "../../examples/model.fga"
 
 func runCommand(args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer

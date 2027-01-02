@@ -35,7 +35,7 @@ Add this to a Go file next to your model:
 Then run `go generate ./...`, followed by `go mod tidy`. Commit the generated file. To check in CI that it matches the
 model, run the same command with `--check`.
 
-Here is a complete program for the [example model](../../examples/go/model.fga), in a module called `example.com/app`:
+Here is a complete program for the [example model](../../examples/model.fga), in a module called `example.com/app`:
 
 ```go
 package main
