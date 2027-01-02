@@ -57,6 +57,7 @@ func TestNames(t *testing.T) {
 	account, doc := names.ServiceAccount("ci"), names.Document("1")
 	assert.Equal(t, "service-account:ci#string", account.String_().String())
 	assert.Equal(t, "document:1#can-view.v2", doc.CanViewV2().String())
+	assert.Equal(t, "can-view.v2", doc.CanViewV2().Relation())
 	assert.Equal(t, "team", names.ListTeam_MemberAdmin(names.User("anne")).Type)
 	assert.Equal(t, "team_member", names.ListTeamMember_Admin(names.User("anne")).Type)
 	assert.Equal(t, "type", doc.Type().Tuple(names.Subject_("1")).Relation)
@@ -69,6 +70,9 @@ func TestConditionContext(t *testing.T) {
 		tags  []string
 		attrs map[string]int64
 	)
+
+	assert.Nil(t, fga.Document("1").Viewer().Check(fga.User("anne")).Context)
+	assert.Empty(t, *fga.Document("1").Viewer().Check(fga.User("anne"), nil).Context)
 
 	// Amsterdam was 19 minutes and 32 seconds ahead of UTC until 1937.
 	at := time.Date(1930, 1, 1, 0, 19, 32, 0, time.FixedZone("AMT", 19*60+32))
@@ -135,6 +139,7 @@ func TestServer(t *testing.T) {
 		doc.Viewer().Tuple(eng),
 		doc.Parent().Tuple(fga.Folder("plans")),
 		doc.Viewer().TupleWithNonExpired(bob, fga.NonExpired{ExpiresAt: new(now.Add(time.Hour))}),
+		doc.TempViewer().TupleWithNonExpired(bob, fga.NonExpired{ExpiresAt: new(now.Add(time.Hour))}),
 		fga.Document("public").Viewer().Tuple(fga.UserWildcard{}),
 	}).Execute()
 	require.NoError(t, err)
@@ -144,11 +149,24 @@ func TestServer(t *testing.T) {
 	assert.True(t, check(t, c, fga.Document("public").CanView().Check(fga.User("anne"))))
 
 	for at, want := range map[time.Time]bool{now: true, now.Add(2 * time.Hour): false} {
-		request := doc.CanView().Check(bob)
-		request.Context = fga.NonExpired{
-			CurrentTime: &at, Tags: &[]string{"a"}, Attrs: &map[string]int64{"n": 1},
-		}.Context()
+		// Parameters can be in several values.
+		context := fga.NonExpired{CurrentTime: &at, Tags: &[]string{"a"}}
+		attrs := fga.NonExpired{Attrs: &map[string]int64{"n": 1}}
+
+		request := doc.CanView().Check(bob, context, attrs)
 		assert.Equal(t, want, check(t, c, request))
+
+		batch, err := c.BatchCheck(t.Context()).Body(client.ClientBatchCheckRequest{
+			Checks: []client.ClientBatchCheckItem{fga.BatchCheckItem("view", request)},
+		}).Execute()
+		require.NoError(t, err)
+
+		result := batch.GetResult()["view"]
+		assert.Equal(t, want, result.GetAllowed())
+
+		objects, err := c.ListObjects(t.Context()).Body(fga.ListDocumentTempViewer(bob, context, attrs)).Execute()
+		require.NoError(t, err)
+		assert.Equal(t, want, len(objects.GetObjects()) == 1)
 	}
 
 	list, err := c.ListObjects(t.Context()).Body(fga.ListDocumentCanView(eng)).Execute()
