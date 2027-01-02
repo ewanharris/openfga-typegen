@@ -47,41 +47,68 @@ func AllowedUsers(m *ir.Model) []ir.UserTypeRef {
 
 // Scope is a set of names that have to differ from each other.
 type Scope struct {
+	IgnoreCase bool
+
 	language string
 	reserved []string
-	used     map[string]string // name to what it stands for in the model
+	used     map[string]use
 }
+
+// use is a name, and what it stands for in the model.
+type use struct{ name, what string }
 
 // NewScope returns a scope for a language, which error messages name.
 func NewScope(language string, reserved ...string) *Scope {
-	return &Scope{language: language, reserved: reserved, used: map[string]string{}}
+	return &Scope{language: language, reserved: reserved, used: map[string]use{}}
+}
+
+func (s *Scope) key(name string) string {
+	if s.IgnoreCase {
+		return strings.ToLower(name)
+	}
+
+	return name
 }
 
 // Model adds a name from the model. The only names it avoids are the reserved
 // ones, so that it doesn't depend on the rest of the model.
 func (s *Scope) Model(name, what string) (string, error) {
-	for slices.Contains(s.reserved, name) {
+	for s.isReserved(name) {
 		name += "_"
 	}
 
-	if other, ok := s.used[name]; ok {
-		return "", fmt.Errorf("%s and %s would both be named %s in %s", other, what, name, s.language)
+	if other, ok := s.used[s.key(name)]; ok {
+		if other.name != name {
+			return "", fmt.Errorf("%s and %s would be named %s and %s in %s, which only differ in case",
+				other.what, what, other.name, name, s.language)
+		}
+
+		return "", fmt.Errorf("%s and %s would both be named %s in %s", other.what, what, name, s.language)
 	}
 
-	s.used[name] = what
+	s.used[s.key(name)] = use{name, what}
 
 	return name, nil
 }
 
 // Generated adds a name that isn't in the model, and changes it if it's taken.
 func (s *Scope) Generated(name string) string {
-	for s.used[name] != "" || slices.Contains(s.reserved, name) {
+	for s.taken(name) {
 		name += "_"
 	}
 
-	s.used[name] = "generated code"
+	s.used[s.key(name)] = use{name, "generated code"}
 
 	return name
+}
+
+func (s *Scope) taken(name string) bool {
+	_, used := s.used[s.key(name)]
+	return used || s.isReserved(name)
+}
+
+func (s *Scope) isReserved(name string) bool {
+	return slices.ContainsFunc(s.reserved, func(reserved string) bool { return s.key(reserved) == s.key(name) })
 }
 
 // Pascal turns a name such as can_view into CanView.

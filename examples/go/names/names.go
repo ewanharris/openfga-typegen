@@ -232,6 +232,50 @@ func (r DocumentMfa) Delete(user DocumentMfaUser) client.ClientTupleKeyWithoutCo
 	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "mfa", Object: r.object.String()}
 }
 
+// DocumentParseId is the relation document#parse_id. As a user, it means everyone who has it.
+type DocumentParseId struct{ object Document }
+
+func (o Document) ParseId() DocumentParseId { return DocumentParseId{o} }
+
+func (r DocumentParseId) String() string { return r.object.String() + "#parse_id" }
+func (DocumentParseId) isSubject()       {}
+
+// Relation returns "parse_id", for requests that you write yourself.
+func (DocumentParseId) Relation() string { return "parse_id" }
+
+// Check asks whether a user has document#parse_id. Conditions that it
+// depends on can need parameters.
+func (r DocumentParseId) Check(user Subject, context ...parameters) client.ClientCheckRequest {
+	return client.ClientCheckRequest{User: user.String(), Relation: "parse_id", Object: r.object.String(), Context: merge(context)}
+}
+
+// ListDocumentParseId asks which objects a user has document#parse_id on. Conditions that it
+// depends on can need parameters.
+func ListDocumentParseId(user Subject, context ...parameters) client.ClientListObjectsRequest {
+	return client.ClientListObjectsRequest{User: user.String(), Relation: "parse_id", Type: "document", Context: merge(context)}
+}
+
+// DocumentParseIdUser is a user that can be assigned document#parse_id:
+// User.
+type DocumentParseIdUser interface {
+	Subject
+	isDocumentParseIdUser()
+}
+
+func (User) isDocumentParseIdUser() {}
+
+// Tuple assigns document#parse_id to a user:
+// User.
+func (r DocumentParseId) Tuple(user DocumentParseIdUser) client.ClientTupleKey {
+	return client.ClientTupleKey{User: user.String(), Relation: "parse_id", Object: r.object.String()}
+}
+
+// Delete removes document#parse_id from a user:
+// User.
+func (r DocumentParseId) Delete(user DocumentParseIdUser) client.ClientTupleKeyWithoutCondition {
+	return client.ClientTupleKeyWithoutCondition{User: user.String(), Relation: "parse_id", Object: r.object.String()}
+}
+
 // DocumentType is the relation document#type. As a user, it means everyone who has it.
 type DocumentType struct{ object Document }
 
@@ -729,18 +773,42 @@ func (AllTypes) isParameters() {}
 // Context holds parameters of the condition context.
 // Any that are nil have to come from the other side: the tuple or the check.
 type Context struct {
+	Duration *time.Duration
 	Class    *string
 	Context_ *string
+	ListOf   *[]int64
+	MapOf    *map[string]int64
+	With     *int64
 }
 
 // Context returns the parameters that are set, for the context of a request.
 func (c Context) Context() *map[string]any {
 	context := map[string]any{}
+	if c.Duration != nil {
+		context["Duration"] = fmt.Sprint(*c.Duration)
+	}
 	if c.Class != nil {
 		context["class"] = *c.Class
 	}
 	if c.Context_ != nil {
 		context["context"] = *c.Context_
+	}
+	if c.ListOf != nil {
+		out0 := make([]any, len(*c.ListOf))
+		for i0, v0 := range *c.ListOf {
+			out0[i0] = fmt.Sprint(v0)
+		}
+		context["list_of"] = out0
+	}
+	if c.MapOf != nil {
+		out0 := make(map[string]any, len(*c.MapOf))
+		for i0, v0 := range *c.MapOf {
+			out0[i0] = fmt.Sprint(v0)
+		}
+		context["map_of"] = out0
+	}
+	if c.With != nil {
+		context["with"] = fmt.Sprint(*c.With)
 	}
 	return &context
 }

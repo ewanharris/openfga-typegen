@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/pflag"
 
 	"github.com/ewanharris/openfga-typegen/internal/golang"
 	"github.com/ewanharris/openfga-typegen/internal/ir"
+	"github.com/ewanharris/openfga-typegen/internal/java"
 	"github.com/ewanharris/openfga-typegen/internal/model"
 	"github.com/ewanharris/openfga-typegen/internal/python"
 )
@@ -32,7 +35,7 @@ usage.
 `
 
 // languages lists the values of --lang.
-const languages = "go, python"
+const languages = "go, java, python"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -82,7 +85,7 @@ func (o *options) flags() *pflag.FlagSet {
 	flags.SortFlags = false
 	flags.Usage = func() {} // run prints it
 	flags.StringVar(&o.lang, "lang", "", "`language` to generate, one of "+languages)
-	flags.StringVar(&o.pkg, "package", "fga", "`name` of the generated package, only for go")
+	flags.StringVar(&o.pkg, "package", "", "`name` of the generated package, for java and go (default \"fga\" for go)")
 	flags.StringVarP(&o.output, "output", "o", "", "`file` to write instead of standard output, not touched\nif the model has errors")
 	flags.BoolVar(&o.check, "check", false, "write nothing, and fail if the output file is not up to date")
 
@@ -97,10 +100,12 @@ func (o *options) parse(flags *pflag.FlagSet, args []string) error {
 	switch {
 	case o.lang == "":
 		return errors.New("--lang is required, one of " + languages)
-	case o.lang != "go" && o.lang != "python":
+	case !slices.Contains(strings.Split(languages, ", "), o.lang):
 		return fmt.Errorf("unsupported language %q, use one of %s", o.lang, languages)
-	case flags.Changed("package") && o.lang != "go":
-		return errors.New("--package is only for go")
+	case flags.Changed("package") && o.lang == "python":
+		return errors.New("python has no --package, the module has the name of the file")
+	case !flags.Changed("package") && o.lang == "java":
+		return errors.New("java needs a --package")
 	case flags.NArg() != 1:
 		return fmt.Errorf("expected one model file, got %d", flags.NArg())
 	case o.check && o.output == "":
@@ -108,6 +113,10 @@ func (o *options) parse(flags *pflag.FlagSet, args []string) error {
 	}
 
 	o.model = flags.Arg(0)
+
+	if !flags.Changed("package") {
+		o.pkg = "fga"
+	}
 
 	return nil
 }
@@ -160,11 +169,19 @@ func generateFile(opts options, stdout io.Writer) error {
 }
 
 func generate(m *ir.Model, opts options, modelPath string) ([]byte, error) {
-	if opts.lang == "python" {
-		return python.Generate(m, modelPath)
-	}
+	switch opts.lang {
+	case "java":
+		class := "Fga"
+		if opts.output != "" {
+			class = strings.TrimSuffix(filepath.Base(opts.output), ".java")
+		}
 
-	return golang.Generate(m, golang.Options{Package: opts.pkg, ModelPath: modelPath})
+		return java.Generate(m, java.Options{Package: opts.pkg, Class: class, ModelPath: modelPath})
+	case "python":
+		return python.Generate(m, modelPath)
+	default:
+		return golang.Generate(m, golang.Options{Package: opts.pkg, ModelPath: modelPath})
+	}
 }
 
 func checkFile(name string, want []byte) error {

@@ -199,15 +199,27 @@ class Context(Parameters):
 
     _name = "context"
 
+    Duration: timedelta | None = None
     class_: str | None = None
     context_: str | None = None
+    list_of: list[int] | None = None
+    map_of: dict[str, int] | None = None
+    with_: int | None = None
 
     def context(self) -> dict[str, Any]:
         context: dict[str, Any] = {}
+        if self.Duration is not None:
+            context["Duration"] = _duration(self.Duration)
         if self.class_ is not None:
             context["class"] = self.class_
         if self.context_ is not None:
             context["context"] = self.context_
+        if self.list_of is not None:
+            context["list_of"] = [f"{v0:d}" for v0 in self.list_of]
+        if self.map_of is not None:
+            context["map_of"] = {k0: f"{v0:d}" for k0, v0 in self.map_of.items()}
+        if self.with_ is not None:
+            context["with"] = f"{self.with_:d}"
         return context
 
 
@@ -255,6 +267,10 @@ class Document(Object):
     @property
     def mfa(self) -> DocumentMfa:
         return DocumentMfa(self)
+
+    @property
+    def parse_id(self) -> DocumentParseId:
+        return DocumentParseId(self)
 
     @property
     def type(self) -> DocumentType:
@@ -414,6 +430,25 @@ class DocumentMfa(Relation[Document]):
 def list_document_mfa(user: Subject, *context: Parameters) -> ClientListObjectsRequest:
     """Ask which objects a user has document#mfa on."""
     return _list("document", "mfa", user, context)
+
+
+class DocumentParseId(Relation[Document]):
+    """The relation document#parse_id. As a user, it means everyone who has it."""
+
+    _relation = "parse_id"
+
+    def tuple(self, user: User) -> ClientTuple:
+        """Assign document#parse_id to a user."""
+        return self._tuple(user)
+
+    def delete(self, user: User) -> ClientTuple:
+        """Name the tuple that assigns document#parse_id to a user, for deletes."""
+        return self._tuple(user)
+
+
+def list_document_parse_id(user: Subject, *context: Parameters) -> ClientListObjectsRequest:
+    """Ask which objects a user has document#parse_id on."""
+    return _list("document", "parse_id", user, context)
 
 
 class DocumentType(Relation[Document]):

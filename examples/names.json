@@ -109,6 +109,9 @@
         "mfa": {
           "this": {}
         },
+        "parse_id": {
+          "this": {}
+        },
         "type": {
           "this": {}
         },
@@ -144,6 +147,13 @@
             ]
           },
           "mfa": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "parse_id": {
             "directly_related_user_types": [
               {
                 "type": "user"
@@ -198,7 +208,7 @@
   "conditions": {
     "all_types": {
       "name": "all_types",
-      "expression": "b && ld[0] == d && m[\"x\"] == d && f > 0.5 && i == 9007199254740993 && li[0] == i && ip.in_cidr(\"10.0.0.0/8\") && s == \"s\" && t > timestamp(\"2020-01-01T00:00:00Z\") && u == 18446744073709551615u",
+      "expression": "b && ld[0] == d && m[\"x\"] == d && f > 0.5 && i == 9007199254740993 && li[0] == i && ip.in_cidr(\"10.0.0.0/8\") && s == \"s\" && t > timestamp(\"2020-01-01T00:00:00Z\") && u >= 9007199254740993u",
       "parameters": {
         "b": {
           "type_name": "TYPE_NAME_BOOL"
@@ -254,11 +264,33 @@
       "name": "context",
       "expression": "class == \"a\" && context == \"yes\"",
       "parameters": {
+        "Duration": {
+          "type_name": "TYPE_NAME_DURATION"
+        },
         "class": {
           "type_name": "TYPE_NAME_STRING"
         },
         "context": {
           "type_name": "TYPE_NAME_STRING"
+        },
+        "list_of": {
+          "type_name": "TYPE_NAME_LIST",
+          "generic_types": [
+            {
+              "type_name": "TYPE_NAME_INT"
+            }
+          ]
+        },
+        "map_of": {
+          "type_name": "TYPE_NAME_MAP",
+          "generic_types": [
+            {
+              "type_name": "TYPE_NAME_INT"
+            }
+          ]
+        },
+        "with": {
+          "type_name": "TYPE_NAME_INT"
         }
       }
     }
