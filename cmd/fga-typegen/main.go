@@ -14,12 +14,13 @@ import (
 	"github.com/ewanharris/openfga-typegen/internal/golang"
 	"github.com/ewanharris/openfga-typegen/internal/ir"
 	"github.com/ewanharris/openfga-typegen/internal/model"
+	"github.com/ewanharris/openfga-typegen/internal/python"
 )
 
-const usage = `Usage: fga-typegen --lang go [flags] model.fga
+const usage = `Usage: fga-typegen --lang <language> [flags] model.fga
 
 Checks an OpenFGA model and generates types that build requests for the
-OpenFGA SDK.
+OpenFGA SDK of a language.
 
 %s
 The model must be a single file in the OpenFGA DSL. Modular models (fga.mod)
@@ -29,6 +30,9 @@ Errors in the model are printed to standard error as file:line:column: message.
 The exit code is 0 on success, 1 if generation or --check fails and 2 for wrong
 usage.
 `
+
+// languages lists the values of --lang.
+const languages = "go, python"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -77,8 +81,8 @@ func (o *options) flags() *pflag.FlagSet {
 	flags := pflag.NewFlagSet("fga-typegen", pflag.ContinueOnError)
 	flags.SortFlags = false
 	flags.Usage = func() {} // run prints it
-	flags.StringVar(&o.lang, "lang", "", "`language` to generate, only \"go\" is supported")
-	flags.StringVar(&o.pkg, "package", "fga", "`name` of the generated package")
+	flags.StringVar(&o.lang, "lang", "", "`language` to generate, one of "+languages)
+	flags.StringVar(&o.pkg, "package", "fga", "`name` of the generated package, only for go")
 	flags.StringVarP(&o.output, "output", "o", "", "`file` to write instead of standard output, not touched\nif the model has errors")
 	flags.BoolVar(&o.check, "check", false, "write nothing, and fail if the output file is not up to date")
 
@@ -92,9 +96,11 @@ func (o *options) parse(flags *pflag.FlagSet, args []string) error {
 
 	switch {
 	case o.lang == "":
-		return errors.New("--lang is required (supported: go)")
-	case o.lang != "go":
-		return fmt.Errorf("unsupported language %q (supported: go)", o.lang)
+		return errors.New("--lang is required, one of " + languages)
+	case o.lang != "go" && o.lang != "python":
+		return fmt.Errorf("unsupported language %q, use one of %s", o.lang, languages)
+	case flags.Changed("package") && o.lang != "go":
+		return errors.New("--package is only for go")
 	case flags.NArg() != 1:
 		return fmt.Errorf("expected one model file, got %d", flags.NArg())
 	case o.check && o.output == "":
@@ -127,11 +133,8 @@ func generateFile(opts options, stdout io.Writer) error {
 		return err
 	}
 
-	out, err := golang.Generate(lowered, golang.Options{
-		Package: opts.pkg,
-		// Only the name, so the output doesn't depend on the working directory.
-		ModelPath: filepath.Base(opts.model),
-	})
+	// Only the name, so the output doesn't depend on the working directory.
+	out, err := generate(lowered, opts, filepath.Base(opts.model))
 	if err != nil {
 		return err
 	}
@@ -154,6 +157,14 @@ func generateFile(opts options, stdout io.Writer) error {
 	}
 
 	return os.WriteFile(opts.output, out, 0o644)
+}
+
+func generate(m *ir.Model, opts options, modelPath string) ([]byte, error) {
+	if opts.lang == "python" {
+		return python.Generate(m, modelPath)
+	}
+
+	return golang.Generate(m, golang.Options{Package: opts.pkg, ModelPath: modelPath})
 }
 
 func checkFile(name string, want []byte) error {

@@ -2,3 +2,6 @@ node_modules/
 **/example-runtime/out/
 dist/
 /fga-typegen
+__pycache__/
+.mypy_cache/
+.pytest_cache/
