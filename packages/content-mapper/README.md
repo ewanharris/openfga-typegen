@@ -21,7 +21,7 @@ Errors in the model are reported in the `.fga` file.
 You need TypeScript 7.1 or later, and Node 20.19 or later.
 
 ```sh
-npm install --save-dev @awam/openfga-content-mapper
+npm install --save-dev typescript@latest @awam/openfga-content-mapper
 ```
 
 Add the mapper to `tsconfig.json`, at the top level rather than inside `compilerOptions`:
@@ -87,14 +87,25 @@ package of a monorepo, list all the ones you import. Paths are relative to `tsco
 ## Typed client
 
 `TypedClient` gives the `OpenFgaClient` of [`@openfga/sdk`](https://www.npmjs.com/package/@openfga/sdk) the types of
-your model. You need version 0.9.2 or later of the SDK.
+your model. You need version 0.9.2 or later of the SDK, and the types of Node that it uses:
+
+```sh
+npm install @openfga/sdk
+npm install --save-dev @types/node
+```
+
+Add `"types": ["node"]` to the `compilerOptions`. The top-level `await` in this example also needs `"type": "module"` in
+`package.json`:
 
 ```ts
 import { OpenFgaClient } from "@openfga/sdk";
 import type { TypedClient } from "@awam/openfga-content-mapper/client";
 import type { FgaModel } from "./model.fga";
 
-const fga = new OpenFgaClient({ apiUrl, storeId }) as TypedClient<FgaModel>;
+const fga = new OpenFgaClient({
+  apiUrl: "http://localhost:8080",
+  storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", // your store
+}) as TypedClient<FgaModel>;
 
 await fga.writeTuples([{ object: "document:readme", relation: "viewer", user: "user:anne" }]);
 
